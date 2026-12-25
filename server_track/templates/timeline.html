@@ -5,27 +5,43 @@
   <h1>Thay đổi</h1>
   <form class="filters" data-autosubmit>
     <input type="hidden" name="kind" value="{{ f.kind }}">
-    {% if f.q %}<input type="hidden" name="q" value="{{ f.q }}">{% endif %}
     <label><span>Máy</span><select name="group"><option value="">Tất cả máy</option>
       {% if f.group and f.group not in groups %}<option selected>{{ f.group }}</option>{% endif %}
       {% for g in groups %}<option value="{{ g }}" {% if g == f.group %}selected{% endif %}>{{ g | replace("users/", "") }}</option>{% endfor %}
     </select></label>
-    <label><span>Từ</span><input type="date" name="since" value="{{ f.since }}"></label>
-    <label><span>Đến</span><input type="date" name="until" value="{{ f.until }}"></label>
-    <noscript><button class="primary">Lọc</button></noscript>
+    <label><span>Ngày</span><input type="date" name="day" value="{{ day }}" min="{{ first }}" max="{{ today }}" data-default="{{ today }}"></label>
+    <noscript><button class="primary">Xem</button></noscript>
   </form>
 </div>
+<nav class="calendar card" aria-label="Chọn ngày">
+  <div class="calendar-head">
+    <h2>{{ week.days[0].date.strftime("%d/%m") }} – {{ week.days[-1].date.strftime("%d/%m/%Y") }}</h2>
+    {% if day != today %}<a class="button" href="{{ link(f, day='') }}">Hôm nay</a>{% endif %}
+    {% for target, name, label in ((week.previous, "chevron-left", "Tuần trước"), (week.following, "chevron-right", "Tuần sau")) %}
+    {% if target %}<a class="icon-button" href="{{ link(f, day=target if target != today else '') }}" aria-label="{{ label }}" title="{{ label }}">{{ m.icon(name) }}</a>
+    {% else %}<span class="icon-button" aria-hidden="true">{{ m.icon(name) }}</span>{% endif %}
+    {% endfor %}
+  </div>
+  <ol>
+  {% for d in week.days %}
+    <li>{% if d.changes is none %}<span class="day-cell">
+      <small>{{ d.weekday }}</small><b>{{ d.date.day }}</b></span>
+    {% else %}<a class="day-cell {{ 'is-today' if d.date == today }}" href="{{ link(f, day=d.date if d.date != today else '') }}"
+      {% if d.date == day %}aria-current="date"{% endif %} aria-label="{{ label(d.date) }}: {{ d.changes }} thay đổi">
+      <small>{{ d.weekday }}</small><b>{{ d.date.day }}</b>{% if d.changes %}<span class="count">{{ d.changes }}</span>{% endif %}</a>{% endif %}</li>
+  {% endfor %}
+  </ol>
+</nav>
 <nav class="tabs" aria-label="Loại thay đổi">
   <a href="{{ link(f, kind='') }}" {% if not f.kind %}aria-current="true"{% endif %}>Tất cả</a>
-  {% for k in ("added", "modified", "deleted", "renamed") %}
+  {% for k in changes %}
   <a href="{{ link(f, kind=k) }}" {% if f.kind == k %}aria-current="true"{% endif %}><b class="sign {{ k }}">{{ SIGNS[k] }}</b>{{ KINDS[k] }}
-    {% if counts[k] %}<span class="count" title="Trong 7 ngày qua">{{ counts[k] }}</span>{% endif %}</a>
+    {% if counts[k] %}<span class="count">{{ counts[k] }}</span>{% endif %}</a>
   {% endfor %}
-  <a href="{{ link(f, kind='baseline') }}" {% if f.kind == "baseline" %}aria-current="true"{% endif %}>Có sẵn từ đầu</a>
 </nav>
-{% for day, events in days %}
 <section class="day">
-  <h2>{{ day }}</h2>
+  <h2>{{ label(day) }}</h2>
+  {% if events %}
   <ul class="card events">
   {% for e in events %}
     <li>
@@ -41,28 +57,19 @@
     </li>
   {% endfor %}
   </ul>
-</section>
-{% else %}
-<div class="empty card">
-  {% if plain %}
-  <h2>Chưa có thay đổi nào</h2>
-  {% if started %}<p>Theo dõi từ {{ started | when }}</p>{% endif %}
   {% else %}
-  <h2>Không có thay đổi nào khớp bộ lọc</h2>
-  <p><a href="/">Bỏ hết bộ lọc</a></p>
+  <div class="empty card">
+    <h2>{{ "Chưa có thay đổi nào hôm nay" if day == today else "Không có thay đổi nào trong ngày này" }}</h2>
+    {% if earlier %}<p>Lần gần nhất trước đó: <a href="{{ link(f, day=earlier) }}">{{ label(earlier) }}</a></p>
+    {% elif started %}<p>Theo dõi từ {{ started | when }}</p>{% endif %}
+    {% if f.kind or f.group %}<p><a href="{{ link(f, kind='', group='') }}">Bỏ bộ lọc</a></p>{% endif %}
+  </div>
   {% endif %}
-</div>
-{% endfor %}
+</section>
 {% if page > 1 or more %}
 <nav class="pager" aria-label="Trang">
   {% if page > 1 %}<a class="button" href="{{ link(f, page=page - 1) }}">{{ m.icon("chevron-left") }}Mới hơn</a>{% endif %}
   {% if more %}<a class="button" href="{{ link(f, page=page + 1) }}">Cũ hơn{{ m.icon("chevron-right") }}</a>{% endif %}
 </nav>
-{% endif %}
-{% if recent %}
-<section class="day">
-  <h2>File mới nhất trên ổ scan</h2>
-  {{ m.file_table(recent, folder=true) }}
-</section>
 {% endif %}
 {% endblock %}

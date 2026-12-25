@@ -1,11 +1,8 @@
 """Template environment: filters, file kinds and health text."""
 import hashlib
 import time
-from collections.abc import Iterable
-from datetime import datetime, timedelta
-from itertools import groupby
+from datetime import date, datetime
 from pathlib import Path
-from sqlite3 import Row
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -94,21 +91,11 @@ class Clock:
     def at(self, stamp: float | str) -> datetime:
         return datetime.fromtimestamp(float(stamp), self.tz)
 
-    def day_start(self, value: str, plus_days: int = 0) -> float | None:
-        try:
-            day = datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=self.tz)
-            return (day + timedelta(days=plus_days)).timestamp()
-        except (ValueError, OverflowError):
-            return None
+    def today(self) -> date:
+        return self.at(time.time()).date()
 
-    def day_label(self, stamp: float) -> str:
-        day = self.at(stamp).date()
-        days_ago = (self.at(time.time()).date() - day).days
-        date = day.strftime("%d/%m/%Y")
-        return {0: f"Hôm nay, {date}", 1: f"Hôm qua, {date}"}.get(days_ago, date)
-
-    def by_day(self, events: Iterable[Row]) -> list[tuple[str, list[Row]]]:
-        return [(d, list(rows)) for d, rows in groupby(events, lambda e: self.day_label(e["at"]))]
+    def day_start(self, day: date) -> float:
+        return datetime(day.year, day.month, day.day, tzinfo=self.tz).timestamp()
 
 
 class Pages:

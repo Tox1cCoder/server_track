@@ -180,8 +180,10 @@ document.addEventListener("keydown", (event) => {
 $$("[data-autosubmit]").forEach((form) => {
   form.addEventListener("change", () => form.requestSubmit());
   form.addEventListener("formdata", ({ formData }) => {
-    // Keeps empty filters out of the address bar.
-    for (const [key, value] of [...formData]) if (!value) formData.delete(key);
+    // Keeps empty and default filters out of the address bar.
+    for (const [key, value] of [...formData]) {
+      if (!value || value === form.elements[key].dataset.default) formData.delete(key);
+    }
   });
 });
 

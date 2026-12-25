@@ -1,5 +1,6 @@
 """Routes for browsing the tracked files. All of them require a login."""
 import time
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlencode
@@ -10,10 +11,11 @@ from pydantic import BaseModel
 
 from server_track.render import Clock, Pages, health, preview_kind
 from server_track.store import EventFilter, GroupRow, Store
+from server_track.week import ONE_DAY, day_label, pick_day, week_around
 
 WEEK = 7 * 86400
-NEWEST_SHOWN = 8
 SEARCH_LIMIT = 200
+CHANGES = ("added", "modified", "deleted", "renamed")
 MEDIA = {
     ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp",
@@ -23,9 +25,7 @@ MEDIA = {
 class TimelineQuery(BaseModel):
     group: str = ""
     kind: str = ""
-    q: str = ""
-    since: str = ""
-    until: str = ""
+    day: str = ""
     page: int = 1
 
 
@@ -39,24 +39,44 @@ def link(filters: dict[str, str], **changes: str | int) -> str:
     return "/?" + urlencode({k: v for k, v in (filters | changes).items() if v})
 
 
+def timeline_values(store: Store, clock: Clock, query: TimelineQuery) -> dict[str, Any]:
+    """What the changes page shows: one day, and the week around it."""
+    page = min(max(query.page, 1), 1_000_000)
+    kind = query.kind if query.kind in CHANGES else ""
+    today = clock.today()
+    started = store.meta().get("baseline_at")
+    first = min(clock.at(started).date(), today) if started else today
+    day = pick_day(query.day, first, today)
+
+    def changes_on(d: date, kind: str = "") -> EventFilter:
+        return EventFilter(
+            query.group, kind, clock.day_start(d), clock.day_start(d + ONE_DAY), page)
+
+    def count(d: date) -> int:
+        return sum(store.kind_counts(changes_on(d, kind)).values())
+
+    events, more = store.events(changes_on(day, kind))
+    earlier = None if events else store.last_change(
+        EventFilter(query.group, kind, until=clock.day_start(day)))
+    return {
+        "events": events, "more": more, "page": page, "changes": CHANGES,
+        "groups": store.groups(), "link": link, "day": day, "first": first, "today": today,
+        # Today is left out of links, so that a bookmark does not get stuck on one day.
+        "f": {"group": query.group, "kind": kind, "day": "" if day == today else str(day)},
+        "week": week_around(day, first, today, count),
+        "counts": store.kind_counts(changes_on(day)),
+        "label": lambda d: day_label(d, today), "started": started,
+        "earlier": clock.at(earlier).date() if earlier else None,
+    }
+
+
 def page_router(store: Store, pages: Pages, clock: Clock) -> APIRouter:
     router = APIRouter()
 
     @router.get("/")
     def timeline(request: Request, query: Annotated[TimelineQuery, Query()]) -> Response:
-        chosen = query.model_dump(exclude={"page"})
-        page = min(max(query.page, 1), 1_000_000)
-        events, more = store.events(EventFilter(
-            query.group, query.kind, query.q.strip(), clock.day_start(query.since),
-            clock.day_start(query.until, 1), page))
-        plain = page == 1 and not any(chosen.values())
         return pages.page(
-            request, "timeline.html", "timeline", days=clock.by_day(events), more=more,
-            groups=store.groups(), f=chosen, link=link, page=page, plain=plain,
-            counts=store.kind_counts(time.time() - WEEK),
-            recent=store.newest_files(NEWEST_SHOWN) if plain else [],
-            started=store.meta().get("baseline_at"),
-        )
+            request, "timeline.html", "timeline", **timeline_values(store, clock, query))
 
     @router.get("/machines")
     def machines(request: Request) -> Response:

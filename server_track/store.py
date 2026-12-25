@@ -72,7 +72,6 @@ class LiveFile:
 class EventFilter:
     group: str = ""
     kind: str = ""
-    text: str = ""
     since: float | None = None
     until: float | None = None
     page: int = 1
@@ -270,12 +269,11 @@ class Store:
         with self._db() as db:
             return {r["key"]: r["value"] for r in db.execute("SELECT key, value FROM meta")}
 
-    def events(self, f: EventFilter) -> tuple[list[sqlite3.Row], bool]:
-        """One page of events, newest first, and whether another page follows."""
-        where, args = ["1"], []
+    @staticmethod
+    def _where(f: EventFilter) -> tuple[str, list[Any]]:
+        where, args = [], []
         conditions: list[tuple[str, Any]] = [
             ("e.kind = ?", f.kind),
-            ("instr(casefold(e.path), ?)", f.text.casefold()),
             ("e.at >= ?", f.since), ("e.at < ?", f.until),
         ]
         for clause, value in conditions:
@@ -288,14 +286,18 @@ class Store:
             args += [f"{f.group}/"] * 2
         if not f.kind:
             where.append("e.kind <> 'baseline'")
+        return " AND ".join(where), args
+
+    def events(self, f: EventFilter) -> tuple[list[sqlite3.Row], bool]:
+        """One page of events, newest first, and whether another page follows."""
+        where, args = self._where(f)
         with self._db() as db:
-            db.create_function("casefold", 1, str.casefold, deterministic=True)
             rows = db.execute(
                 "SELECT e.*, v.size, v.sha256,"
                 " (SELECT p.size FROM versions p WHERE p.file_id = e.file_id"
                 " AND p.id < e.version_id ORDER BY p.id DESC LIMIT 1) AS old_size"
                 " FROM events e JOIN versions v ON v.id = e.version_id"
-                f" WHERE {' AND '.join(where)} ORDER BY e.id DESC LIMIT ? OFFSET ?",
+                f" WHERE {where} ORDER BY e.id DESC LIMIT ? OFFSET ?",
                 (*args, PAGE_SIZE + 1, (f.page - 1) * PAGE_SIZE),
             ).fetchall()
         return rows[:PAGE_SIZE], len(rows) > PAGE_SIZE
@@ -328,10 +330,19 @@ class Store:
                 rows.setdefault(r["grp"], GroupRow(r["grp"])).changes = r["n"]
         return sorted(rows.values(), key=lambda x: x.path.casefold())
 
-    def kind_counts(self, since: float) -> dict[str, int]:
+    def kind_counts(self, f: EventFilter) -> dict[str, int]:
+        where, args = self._where(f)
         with self._db() as db:
             return {r["kind"]: r["n"] for r in db.execute(
-                "SELECT kind, COUNT(*) AS n FROM events WHERE at >= ? GROUP BY kind", (since,))}
+                f"SELECT e.kind, COUNT(*) AS n FROM events e WHERE {where} GROUP BY e.kind", args)}
+
+    def last_change(self, f: EventFilter) -> float | None:
+        """When the newest matching event happened."""
+        where, args = self._where(f)
+        with self._db() as db:
+            at: float | None = db.execute(
+                f"SELECT MAX(e.at) FROM events e WHERE {where}", args).fetchone()[0]
+            return at
 
     def changes_after(self, event_id: int) -> tuple[int, int]:
         """How many changes came after an event, and the newest event id."""
@@ -341,14 +352,6 @@ class Store:
                 " COALESCE(MAX(id), 0) AS latest FROM events WHERE id >= ?", (event_id, event_id)
             ).fetchone()
             return row["n"], max(row["latest"], event_id)
-
-    def newest_files(self, limit: int) -> list[sqlite3.Row]:
-        with self._db() as db:
-            return db.execute(
-                "SELECT f.id, f.path, f.deleted_at, f.version_id, v.size, v.mtime, v.sha256"
-                " FROM files f JOIN versions v ON v.id = f.version_id WHERE f.deleted_at IS NULL"
-                " ORDER BY v.mtime DESC LIMIT ?", (limit,)
-            ).fetchall()
 
     def search(self, text: str, limit: int) -> list[sqlite3.Row]:
         """Files whose path contains the text, deleted ones included, newest first."""

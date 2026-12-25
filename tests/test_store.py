@@ -44,8 +44,6 @@ def test_event_filters(store):
     def paths(**kw):
         return [r["path"] for r in store.events(EventFilter(**kw))[0]]
 
-    assert paths(text="BÁO CÁO") == [ODD]
-    assert paths(text="100%_") == [ODD]
     assert paths(group="users/PC02") == ["users/PC02/b.pdf"]
     assert paths(since=15) == ["users/PC02/b.pdf"]
     assert paths(until=15) == [ODD]

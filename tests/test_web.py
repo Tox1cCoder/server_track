@@ -1,10 +1,14 @@
+import time
+from datetime import date, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
 from server_track.auth import LOCK_SECONDS, MAX_FAILURES, Throttle, check_password, hash_password
 from server_track.config import Settings
-from server_track.render import file_family, health_problem, preview_kind
+from server_track.render import Clock, file_family, health_problem, preview_kind
 from server_track.web import create_app
+from server_track.week import pick_day, week_around
 
 ODD = "users/PC01/100%_báo cáo #1 見積.pdf"
 PAGES = [
@@ -50,7 +54,7 @@ def test_deleted_file_can_still_be_opened(signed_in, source, settle):
     del source.files[ODD]
     settle()
     assert "Đã xóa" in signed_in.get("/browse?path=users/PC01&deleted=1").text
-    assert "Xóa" in signed_in.get("/?kind=deleted").text
+    assert "Xóa" in signed_in.get("/?kind=deleted&day=1970-01-01").text
     response = signed_in.get("/version/1/view")
     assert response.content == b"%PDF-old"
     assert response.headers["content-type"] == "application/pdf"
@@ -68,7 +72,9 @@ def test_html_is_download_only(signed_in):
 def test_file_names_are_escaped(signed_in, source, settle):
     source.put("users/PC01/<img src=x>.pdf", b"x")
     settle()
-    assert "<img src=x>" not in signed_in.get("/").text
+    page = signed_in.get("/?day=1970-01-01").text
+    assert "&lt;img src=x&gt;" in page
+    assert "<img src=x>" not in page
 
 
 def test_file_page_opens_the_requested_version(signed_in, source, settle):
@@ -119,7 +125,7 @@ def test_preview_kinds(name, kind, family):
 
 def test_file_whose_content_was_not_saved_is_explained(signed_in, store):
     store.add_vanished("users/PC01/lost.pdf", "", 0, 1.0, 1.0, 2.0)
-    assert "Không kịp lưu" in signed_in.get("/").text
+    assert "Không kịp lưu" in signed_in.get("/?day=1970-01-01").text
     page = signed_in.get("/file/3?partial=1").text
     assert 'data-kind="lost"' in page
     assert signed_in.get("/version/3/view").status_code == 410
@@ -132,9 +138,56 @@ def test_unknown_ids(signed_in, url):
     assert signed_in.get(url).status_code == 404
 
 
-@pytest.mark.parametrize("query", ["since=abc", "until=9999-12-31", "page=-4", "since=0001-01-01"])
+@pytest.mark.parametrize("query", [
+    "day=abc", "day=9999-12-31", "page=-4", "day=0001-01-01", "kind=x"])
 def test_odd_filters_do_not_break_the_timeline(signed_in, query):
     assert signed_in.get(f"/?{query}").status_code == 200
+
+
+def test_first_page_shows_only_today(signed_in, store):
+    now = time.time()
+    store.add_vanished("users/PC01/today.pdf", "", 0, 1.0, now, now)
+    store.add_vanished("users/PC01/old.pdf", "", 0, 1.0, now - 86400, now - 86400)
+    page = signed_in.get("/").text
+    assert "today.pdf" in page
+    assert "old.pdf" not in page
+    yesterday = signed_in.get("/", params={"day": day_before(1)}).text
+    assert "old.pdf" in yesterday
+    assert "today.pdf" not in yesterday
+
+
+def test_empty_day_leads_to_the_last_day_with_changes(signed_in, store):
+    then = time.time() - 9 * 86400
+    store.add_vanished("users/PC01/old.pdf", "", 0, 1.0, then, then)
+    assert f"/?day={day_before(9)}" in signed_in.get("/").text
+    filtered = signed_in.get("/?group=users/PC02").text
+    assert f"day={day_before(9)}" not in filtered
+
+
+def day_before(days):
+    return str(Clock("Asia/Ho_Chi_Minh").today() - timedelta(days=days))
+
+
+def test_week_offers_only_tracked_days():
+    first, today = date(2026, 12, 16), date(2026, 12, 25)  # Wednesday and Friday.
+    week = week_around(today, first, today, lambda d: d.day)
+    assert [d.changes for d in week.days] == [21, 22, 23, 24, 25, None, None]
+    assert (week.previous, week.following) == (date(2026, 12, 18), None)
+    week = week_around(date(2026, 12, 17), first, today, lambda d: 0)
+    assert [d.changes for d in week.days] == [None, None, 0, 0, 0, 0, 0]
+    assert (week.previous, week.following) == (None, date(2026, 12, 24))
+
+
+def test_week_steps_stay_within_the_tracked_period():
+    first, today = date(2026, 12, 17), date(2026, 12, 25)
+    assert week_around(date(2026, 12, 21), first, today, lambda d: 0).previous == first
+    assert week_around(date(2026, 12, 20), first, today, lambda d: 0).following == today
+
+
+@pytest.mark.parametrize("text,day", [
+    ("", 25), ("nope", 25), ("2026-12-20", 20), ("2030-01-01", 25), ("2020-01-01", 17)])
+def test_requested_day_is_kept_within_the_tracked_period(text, day):
+    assert pick_day(text, date(2026, 12, 17), date(2026, 12, 25)).day == day
 
 
 def test_logout(signed_in):

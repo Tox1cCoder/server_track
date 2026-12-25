@@ -75,11 +75,27 @@ main { max-width: 1240px; }
 .switch input:checked::after { transform: translateX(16px); }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 26px; }
 .tabs a { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 10px; border-radius: 18px; font-weight: 500; border: 1px solid var(--line); background: #fff; }
-.tabs a:first-child, .tabs a:last-child { padding-left: 14px; }
+.tabs a:first-child { padding-left: 14px; }
 .tabs a:hover { background: var(--soft); }
 .tabs a[aria-current] { background: var(--blue-soft); border-color: #a9cbf8; color: var(--blue-dark); font-weight: 600; }
 .count { min-width: 22px; padding: 1px 7px; border-radius: 11px; background: var(--blue-soft); color: var(--blue-dark); font-size: 12px; font-weight: 600; text-align: center; }
 .pager { display: flex; gap: 10px; margin: 24px 0; }
+
+/* Week above the changes */
+.calendar { margin-bottom: 16px; padding: 12px; }
+.calendar-head { display: flex; align-items: center; gap: 6px; min-height: 38px; margin-bottom: 6px; }
+.calendar-head h2 { flex: 1; padding-left: 8px; font-variant-numeric: tabular-nums; }
+.calendar-head span.icon-button { opacity: .3; }
+.calendar ol { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.day-cell { display: grid; justify-items: center; align-content: start; gap: 1px; min-height: 84px; padding: 8px 4px; border-radius: 10px; color: var(--ink); }
+.day-cell b { font-size: 18px; font-weight: 600; line-height: 1.35; font-variant-numeric: tabular-nums; }
+span.day-cell, span.day-cell small { color: #8b93a0; }
+span.day-cell b { font-weight: 400; }
+a.day-cell:hover { background: var(--soft); color: var(--ink); }
+.day-cell.is-today b, .day-cell.is-today small { color: var(--blue-dark); }
+.day-cell[aria-current], .day-cell[aria-current]:hover { background: var(--blue); }
+.day-cell[aria-current] b, .day-cell[aria-current] small { color: #fff; }
+.day-cell[aria-current] .count { background: #fff; }
 
 /* Change signs, as in a diff */
 .sign { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 7px; background: #e9edf3; color: var(--muted); font-size: 14px; font-weight: 700; line-height: 1; }
@@ -206,6 +222,8 @@ th:first-child, td:first-child { padding-left: 18px; }
   .content { padding: 8px 16px 48px; }
   .search { margin-bottom: 20px; }
   .events li { padding: 11px 14px; }
+  .calendar { padding: 8px; }
+  .calendar ol { gap: 2px; }
   .event-size, .files .col-path, .files .col-date { display: none; }
   .panel { width: 100vw; height: 100dvh; border-radius: 0; }
   .viewer header { gap: 8px; padding: 10px; }
