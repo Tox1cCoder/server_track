@@ -10,7 +10,7 @@ cp .env.example .env    # điền tài khoản SMB, SECRET_KEY, WEB_PASSWORD_HAS
 docker compose up -d --build
 ```
 
-Mở `http://<ip-server>:8160`.
+Mở `http://<ip-server>:8170`.
 
 Tạo `WEB_PASSWORD_HASH`:
 
