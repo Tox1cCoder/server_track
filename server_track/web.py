@@ -13,6 +13,7 @@ from server_track.config import Settings
 from server_track.pages import content_router, file_router, page_router
 from server_track.render import Clock, Pages
 from server_track.store import Store
+from server_track.users import MachineUsers
 
 SESSION_SECONDS = 12 * 3600
 PAGE_POLICY = (
@@ -109,7 +110,7 @@ def create_app(settings: Settings, store: Store) -> FastAPI:
         return PlainTextResponse("ok")
 
     clock = Clock(settings.timezone)
-    pages = Pages(store, clock)
+    pages = Pages(store, clock, MachineUsers(settings.users_file))
 
     @app.get("/viewer")
     def viewer(request: Request) -> Response:

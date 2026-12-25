@@ -7,7 +7,7 @@
     <input type="hidden" name="kind" value="{{ f.kind }}">
     <label><span>Máy</span><select name="group"><option value="">Tất cả máy</option>
       {% if f.group and f.group not in groups %}<option selected>{{ f.group }}</option>{% endif %}
-      {% for g in groups %}<option value="{{ g }}" {% if g == f.group %}selected{% endif %}>{{ g | replace("users/", "") }}</option>{% endfor %}
+      {% for g in groups %}<option value="{{ g }}" {% if g == f.group %}selected{% endif %}>{{ g | replace("users/", "") }}{% if user_of(g) %} ({{ user_of(g) }}){% endif %}</option>{% endfor %}
     </select></label>
     <label><span>Ngày</span><input type="date" name="day" value="{{ day }}" min="{{ first }}" max="{{ today }}" data-default="{{ today }}"></label>
     <noscript><button class="primary">Xem</button></noscript>
@@ -50,7 +50,7 @@
       <div class="event-main">
         {{ m.file_link(e.file_id, e.version_id, e.path) }}
         <small><span class="kind {{ e.kind }}">{{ KINDS[e.kind] }}</span> trong
-          <a href="/browse?path={{ e.path | parent | urlencode }}{{ '&deleted=1' if e.kind == 'deleted' }}">{{ e.path | parent }}</a>{% if e.old_path %}, tên cũ {{ e.old_path }}{% endif %}</small>
+          <a href="/browse?path={{ e.path | parent | urlencode }}{{ '&deleted=1' if e.kind == 'deleted' }}">{{ e.path | parent }}</a> {{ m.user(e.path) }}{% if e.old_path %}, tên cũ {{ e.old_path }}{% endif %}</small>
       </div>
       <span class="event-size">{% if e.kind == "modified" and e.old_size is not none %}{{ e.old_size | size }} → {% endif %}{{ e.size | size if e.sha256 else "Không kịp lưu" }}</span>
       <time>{{ e.at | time }}</time>

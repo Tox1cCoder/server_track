@@ -10,6 +10,7 @@ from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
 from server_track.store import Store
+from server_track.users import MachineUsers
 
 HERE = Path(__file__).parent
 STALE_SECONDS = 900
@@ -101,7 +102,7 @@ class Clock:
 class Pages:
     """Renders templates with the values every page shares."""
 
-    def __init__(self, store: Store, clock: Clock):
+    def __init__(self, store: Store, clock: Clock, users: MachineUsers):
         self._store = store
         self._templates = Jinja2Templates(HERE / "templates")
         self._versions: dict[str, str] = {}
@@ -116,7 +117,7 @@ class Pages:
         )
         env.globals.update(
             KINDS=KINDS, SIGNS=SIGNS, asset=self._asset, extension=extension,
-            preview_kind=preview_kind, file_family=file_family,
+            preview_kind=preview_kind, file_family=file_family, user_of=users.of,
         )
 
     def _asset(self, name: str) -> str:

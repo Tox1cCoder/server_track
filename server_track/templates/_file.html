@@ -4,7 +4,7 @@
     {{ m.badge(file.path) }}
     <div class="viewer-title">
       <h1>{{ file.path | basename }}</h1>
-      <p><a href="/browse?path={{ file.path | parent | urlencode }}{{ '&deleted=1' if file.deleted_at }}">{{ file.path | parent }}</a>
+      <p><a href="/browse?path={{ file.path | parent | urlencode }}{{ '&deleted=1' if file.deleted_at }}">{{ file.path | parent }}</a> {{ m.user(file.path) }}
         {% if file.deleted_at %}<span class="pill deleted">Đã xóa khỏi ổ scan {{ file.deleted_at | when }}</span>{% endif %}</p>
     </div>
     <div class="viewer-actions">

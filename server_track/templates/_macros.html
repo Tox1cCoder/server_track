@@ -2,6 +2,8 @@
 
 {% macro badge(path) %}<span class="ext ext-{{ file_family(path) }}" aria-hidden="true">{{ extension(path)[:4] or "?" }}</span>{% endmacro %}
 
+{% macro user(path) %}{% set name = user_of(path) %}{% if name %}<span class="user" title="Người sử dụng máy">{{ name }}</span>{% endif %}{% endmacro %}
+
 {% macro file_link(id, version_id, path) %}
 <a class="file-link" data-file href="/file/{{ id }}?v={{ version_id }}">{{ path | basename }}</a>
 {% endmacro %}
@@ -20,7 +22,7 @@
       <tr class="{{ 'gone' if f.deleted_at }}">
         <td><div class="name">{{ badge(f.path) }}<div>{{ file_link(f.id, f.version_id, f.path) }}
           {% if f.deleted_at %}<small class="deleted">Đã xóa {{ f.deleted_at | when }}</small>{% endif %}</div></div></td>
-        {% if folder %}<td class="col-path"><a href="/browse?path={{ f.path | parent | urlencode }}{{ '&deleted=1' if f.deleted_at }}">{{ f.path | parent }}</a></td>{% endif %}
+        {% if folder %}<td class="col-path"><a href="/browse?path={{ f.path | parent | urlencode }}{{ '&deleted=1' if f.deleted_at }}">{{ f.path | parent }}</a> {{ user(f.path) }}</td>{% endif %}
         <td class="col-date">{{ f.mtime | when }}</td>
         <td class="num">{{ f.size | size }}</td>
         <td class="col-action">{% if f.sha256 %}<a class="icon-button" href="/version/{{ f.version_id }}/download"

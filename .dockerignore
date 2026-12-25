@@ -5,3 +5,4 @@ docs
 tests
 **/__pycache__
 .*_cache
+config

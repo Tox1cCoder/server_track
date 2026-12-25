@@ -21,6 +21,16 @@ docker run --rm -it server-track:latest python -m server_track.auth
 
 Đổi mật khẩu: sửa `.env`, rồi `docker compose up -d`.
 
+## Tên người dùng máy
+
+Tạo `config/users.csv` cạnh `compose.yaml` (UTF-8, không đưa vào git). Web hiện tên bên cạnh folder máy;
+sửa file là có hiệu lực ngay, không cần khởi động lại.
+
+```
+folder,user
+PC01,Nguyen Van A
+```
+
 ## Cách hoạt động
 
 - App nghe liên tục thông báo SMB. Nếu thông báo có tên file, app chép đúng file đó ngay.

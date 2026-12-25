@@ -4,7 +4,7 @@
 <div class="page-head">
   <h1>Máy</h1>
   <div class="filters" data-machine-tools>
-    <label><span>Tên máy</span><input type="search" data-machine-filter placeholder="Lọc theo tên"></label>
+    <label><span>Tên máy hoặc người dùng</span><input type="search" data-machine-filter></label>
     <label><span>Sắp xếp</span><select data-machine-sort>
       <option value="name">Theo tên</option><option value="newest">File mới nhất</option>
       <option value="size">Dung lượng</option></select></label>
@@ -16,9 +16,10 @@
   <h2>{{ share }} <span class="muted">{{ rows | length }} folder</span></h2>
   <ul class="machines" data-machines>
   {% for g in rows %}
-    <li data-name="{{ g.path | lower }}" data-newest="{{ g.newest or 0 }}" data-size="{{ g.size }}" data-files="{{ g.files + g.deleted }}">
+    <li data-name="{{ g.path | lower }}" data-user="{{ user_of(g.path) | lower }}" data-newest="{{ g.newest or 0 }}" data-size="{{ g.size }}" data-files="{{ g.files + g.deleted }}">
       <a class="card machine {{ 'is-empty' if not g.files }}" href="/browse?path={{ g.path | urlencode }}{{ '&deleted=1' if g.deleted }}">
         <span class="machine-name">{{ m.icon("folder" if not g.files else "monitor") }}{{ g.path | basename }}</span>
+        {{ m.user(g.path) }}
         {% if g.files %}<span class="machine-count">{{ g.files }} file, {{ g.size | size }}</span>
         <small>Mới nhất {{ g.newest | day }}</small>
         {% else %}<span class="machine-count">Trống</span>{% endif %}

@@ -1,3 +1,4 @@
+import os
 import time
 from datetime import date, timedelta
 
@@ -7,6 +8,7 @@ from fastapi.testclient import TestClient
 from server_track.auth import LOCK_SECONDS, MAX_FAILURES, Throttle, check_password, hash_password
 from server_track.config import Settings
 from server_track.render import Clock, file_family, health_problem, preview_kind
+from server_track.users import MachineUsers
 from server_track.web import create_app
 from server_track.week import pick_day, week_around
 
@@ -19,11 +21,17 @@ CONTENT = ["/version/1/view", "/version/1/download"]
 
 
 @pytest.fixture
-def client(store, source, settle):
+def users_file(tmp_path):
+    return tmp_path / "users.csv"
+
+
+@pytest.fixture
+def client(store, source, settle, users_file):
     source.put(ODD, b"%PDF-old")
     source.put("users/PC01/evil.html", b"<script>alert(1)</script>")
     settle()
-    settings = Settings("h", "u", "p", "admin", hash_password("đúng"), "k" * 32)
+    settings = Settings("h", "u", "p", "admin", hash_password("đúng"), "k" * 32,
+                        users_file=users_file)
     return TestClient(create_app(settings, store), follow_redirects=False)
 
 
@@ -188,6 +196,34 @@ def test_week_steps_stay_within_the_tracked_period():
     ("", 25), ("nope", 25), ("2026-12-20", 20), ("2030-01-01", 25), ("2020-01-01", 17)])
 def test_requested_day_is_kept_within_the_tracked_period(text, day):
     assert pick_day(text, date(2026, 12, 17), date(2026, 12, 25)).day == day
+
+
+def test_machine_user_is_shown_beside_the_folder_name(signed_in, users_file):
+    pages = ("/machines", "/browse?path=users", "/browse?path=users/PC01", "/?day=1970-01-01",
+             "/search?q=pc01", "/file/1")
+    for url in pages:
+        assert "Trần" not in signed_in.get(url).text
+    users_file.write_text("folder,user\npc01,Trần <b>An</b>\n", encoding="utf-8")
+    for url in pages:
+        page = signed_in.get(url).text
+        assert "Trần &lt;b&gt;An&lt;/b&gt;" in page
+        assert "PC01" in page
+    assert "Trần" not in signed_in.get("/browse").text
+
+
+def test_user_list_changes_apply_at_once_and_bad_files_are_ignored(tmp_path, caplog):
+    file = tmp_path / "users.csv"
+    users = MachineUsers(file)
+    assert users.of("users/PC01/a.pdf") == ""
+    file.write_bytes("\ufefffolder,user\nPC01, An \n\nPC02\n".encode())
+    os.utime(file, ns=(1000, 1000))
+    assert [users.of(p) for p in ("users/pc01", "users/PC02", "users", "")] == ["An", "", "", ""]
+    file.write_bytes(b"PC01,\xff\xfe")
+    os.utime(file, ns=(2000, 2000))
+    assert users.of("users/PC01") == "An"
+    assert "UTF-8" in caplog.text
+    file.unlink()
+    assert users.of("users/PC01") == ""
 
 
 def test_logout(signed_in):

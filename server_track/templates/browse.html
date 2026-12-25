@@ -4,7 +4,7 @@
 <nav class="crumbs" aria-label="Đường dẫn"><a href="/browse">Ổ scan</a>
   {% for name, target in crumbs %}{{ m.icon("chevron-right") }}<a href="/browse?path={{ target | urlencode }}">{{ name }}</a>{% endfor %}</nav>
 <div class="page-head">
-  <h1>{{ path | basename or "Tất cả file" }}</h1>
+  <h1>{{ path | basename or "Tất cả file" }} {% if crumbs | length == 2 %}{{ m.user(path) }}{% endif %}</h1>
   <div class="filters">
     {% if path %}<a class="button" href="/?group={{ path | urlencode }}">{{ m.icon("activity") }}Thay đổi ở đây</a>{% endif %}
     <form data-autosubmit><input type="hidden" name="path" value="{{ path }}">
@@ -15,7 +15,7 @@
 {% if folders %}
 <ul class="card folders">
 {% for d in folders %}
-  <li><a href="/browse?path={{ d.path | urlencode }}{{ '&deleted=1' if deleted }}">{{ m.icon("folder") }}<span>{{ d.name }}</span>
+  <li><a href="/browse?path={{ d.path | urlencode }}{{ '&deleted=1' if deleted }}">{{ m.icon("folder") }}<span>{{ d.name }} {% if crumbs | length == 1 %}{{ m.user(d.path) }}{% endif %}</span>
     <small>{{ d.files }} file{% if deleted and d.deleted %}, <span class="deleted">{{ d.deleted }} đã xóa</span>{% endif %}</small>{{ m.icon("chevron-right") }}</a></li>
 {% endfor %}
 </ul>

@@ -187,16 +187,19 @@ $$("[data-autosubmit]").forEach((form) => {
   });
 });
 
+/** Lower case without accents, because names in the user list may lack them. */
+const plain = (text) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
+
 function arrangeMachines() {
-  const text = $("[data-machine-filter]").value.trim().toLowerCase();
+  const text = plain($("[data-machine-filter]").value.trim());
   const key = $("[data-machine-sort]").value;
   const hideEmpty = $("[data-machine-empty]").checked;
   let shown = 0;
   $$("[data-machines]").forEach((list) => {
     const items = [...list.children];
     items.forEach((item) => {
-      const { name, files } = item.dataset;
-      item.hidden = !name.includes(text) || (hideEmpty && files === "0");
+      const { name, user, files } = item.dataset;
+      item.hidden = !plain(`${name} ${user}`).includes(text) || (hideEmpty && files === "0");
       shown += !item.hidden;
     });
     items.sort((a, b) => (key === "name" ? 0 : b.dataset[key] - a.dataset[key])

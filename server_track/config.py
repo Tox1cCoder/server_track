@@ -15,6 +15,7 @@ class Settings:
     web_password_hash: str = field(repr=False)
     secret_key: str = field(repr=False)
     data_dir: Path = Path("data")
+    users_file: Path = Path("config/users.csv")
     timezone: str = "Asia/Ho_Chi_Minh"
     scan_seconds: int = 60
     idle_scan_seconds: int = 300

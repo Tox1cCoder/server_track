@@ -12,6 +12,7 @@ services:
       - "8160:8000"
     volumes:
       - data:/data
+      - ./config:/app/config:ro
     logging:
       driver: json-file
       options: {max-size: 10m, max-file: "3"}
