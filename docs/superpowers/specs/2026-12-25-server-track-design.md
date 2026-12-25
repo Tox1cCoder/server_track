@@ -44,7 +44,8 @@ Người dùng chọn A vì không bắt buộc phải biết máy nào thao tá
 
 ## Hoạt động
 
-1. App nghe liên tục thông báo SMB và xem ngay đúng file được báo. Quét toàn bộ mỗi 5 phút (60 giây
+1. App nghe liên tục thông báo SMB và xem ngay đúng file được báo. Ổ scan thật không báo tên file, nên
+   app dựa vào giờ sửa của folder để chỉ mở folder vừa đổi. Quét toàn bộ mỗi 5 phút (60 giây
    khi chưa chắc thông báo hoạt động) để dự phòng.
 2. Mỗi lần xem hoặc quét, app so kích thước và thời gian sửa với trạng thái trước. File mới hoặc đã đổi được tải về,
    tính SHA-256 và lưu theo hash; nội dung trùng chỉ lưu một lần.
@@ -54,7 +55,7 @@ Người dùng chọn A vì không bắt buộc phải biết máy nào thao tá
 5. Lần quét đầu là mốc ban đầu, không ghi thành hàng trăm sự kiện "thêm".
 6. Nếu mất kết nối hoặc một folder không đọc được, app báo lỗi và **không** ghi file trong đó là đã xóa.
 
-Giới hạn: file tạo rồi xóa trước khi app kịp chép thì chỉ còn tên trong lịch sử, không mở lại được. File xóa trước lần quét đầu
+Giới hạn: file tạo rồi xóa trước khi app kịp mở thì không mở lại được, và có thể không được ghi. File xóa trước lần quét đầu
 cũng vậy.
 
 ## Kỹ thuật

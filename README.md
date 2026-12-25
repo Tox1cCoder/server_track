@@ -23,8 +23,10 @@ docker run --rm -it server-track:latest python -m server_track.auth
 
 ## Cách hoạt động
 
-- App nghe liên tục thông báo SMB. Mỗi thông báo có tên file, nên app xem và chép đúng file đó ngay,
-  không đợi quét.
+- App nghe liên tục thông báo SMB. Nếu thông báo có tên file, app chép đúng file đó ngay.
+- Có ổ scan (như bộ nhớ của máy in) chỉ báo "có thay đổi" mà không kèm tên. Khi đó app đọc giờ sửa của
+  các folder, chỉ mở folder vừa đổi và chép file mới ngay. Sau 10 giây app quét toàn bộ để rà lại.
+- App mở file theo cách không cản người khác xóa hay đổi tên file đang được chép.
 - Thay đổi được ghi khi file đứng yên 3 giây, để tránh lưu file đang scan dở. File mới bị xóa trước
   đó vẫn được ghi là thêm rồi xóa.
 - Quét toàn bộ chỉ để dự phòng: mỗi 5 phút, hoặc mỗi 60 giây khi chưa chắc thông báo hoạt động;
@@ -48,7 +50,8 @@ và không gọi được ra ngoài. Server chỉ gửi file, không chuyển đ
 ## Giới hạn
 
 - Không biết máy hay người nào đã thao tác. "Máy" là tên folder trên ổ scan.
-- File bị xóa trước khi app chép xong vẫn có trong lịch sử, nhưng không mở được ("Không kịp lưu").
+- File bị xóa trước khi app kịp mở có thể chỉ còn tên trong lịch sử ("Không kịp lưu"). Nếu ổ scan không
+  báo tên file thì file đó có thể không được ghi.
 - Khi app tắt hoặc mất kết nối, file tạo rồi xóa trong lúc đó không được ghi.
 - Không theo dõi `Thumbs.db`, `desktop.ini`, `~$*` và share ẩn (`$`).
 
