@@ -75,3 +75,45 @@ def test_reopening_keeps_data_and_clears_partial_downloads(store):
     again = Store(store.root)
     assert ODD in again.live_files()
     assert list(again.tmp.iterdir()) == []
+
+
+def test_group_rows_include_empty_machines_and_skip_deleted_sizes(store):
+    store.save_folders(["users", "users/PC01", "users/PC02"], complete=True)
+    add(store, ODD, 10)
+    add(store, "users/PC01/gone.pdf", 10)
+    store.delete_file(store.live_files()["users/PC01/gone.pdf"], 20)
+    pc1, pc2 = store.group_rows(changes_since=15)
+    assert (pc1.path, pc1.files, pc1.deleted, pc1.size, pc1.changes) == ("users/PC01", 1, 1, 1, 1)
+    assert (pc2.path, pc2.files, pc2.newest) == ("users/PC02", 0, None)
+
+
+def test_changes_after_ignores_the_baseline(store):
+    store.start_baseline([ODD], 1)
+    assert store.changes_after(0) == (0, 0)
+    add(store, ODD)
+    assert store.changes_after(0) == (0, 1)
+    add(store, "users/PC01/new.pdf")
+    assert store.changes_after(1) == (1, 2)
+    assert store.changes_after(2) == (0, 2)
+
+
+def test_search_finds_deleted_files(store):
+    add(store, ODD)
+    store.delete_file(store.live_files()[ODD], 2)
+    assert [f["path"] for f in store.search("BÁO CÁO #1", 10)] == [ODD]
+    assert store.search("không có", 10) == []
+
+
+def test_modified_events_carry_the_previous_size(store):
+    add(store, ODD)
+    store.modify_file(store.live_files()[ODD], "1" * 64, 5, 2.0, 2.0)
+    newest, oldest = store.events(EventFilter())[0]
+    assert (newest["old_size"], newest["size"], oldest["old_size"]) == (1, 5, None)
+
+
+def test_unreadable_folders_stay_listed(store):
+    store.save_folders(["users", "users/PC01"], complete=True)
+    store.save_folders(["users"], complete=False)
+    assert store.groups() == ["users/PC01"]
+    store.save_folders(["users"], complete=True)
+    assert store.groups() == []

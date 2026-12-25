@@ -17,6 +17,7 @@ class Settings:
     data_dir: Path = Path("data")
     timezone: str = "Asia/Ho_Chi_Minh"
     scan_seconds: int = 60
+    idle_scan_seconds: int = 300
     min_free_bytes: int = 20 * 1024**3
 
     @classmethod

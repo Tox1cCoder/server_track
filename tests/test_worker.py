@@ -7,9 +7,14 @@ from server_track.source import LoginError
 from server_track.worker import LOGIN_RETRY_SECONDS, SETTLE_SECONDS, Worker
 
 
+class FakeWatch:
+    listening = True
+    proven = False
+
+
 @pytest.fixture
-def watched():
-    return []
+def watches():
+    return {}
 
 
 @pytest.fixture
@@ -18,8 +23,12 @@ def changed():
 
 
 @pytest.fixture
-def worker(tracker, store, changed, watched):
-    return Worker(tracker, store, 60, changed, watched.append)
+def worker(tracker, store, changed, watches):
+    def watch(share):
+        assert share not in watches
+        watches[share] = FakeWatch()
+        return watches[share]
+    return Worker(tracker, store, changed, watch, scan_seconds=60, idle_scan_seconds=300)
 
 
 def test_rescans_soon_until_changes_settle(source, worker):
@@ -45,12 +54,20 @@ def test_wrong_password_waits_long_enough_to_avoid_lockout(tracker, worker, monk
     assert worker.step() == (LOGIN_RETRY_SECONDS, False)
 
 
-def test_each_share_is_watched_once_including_new_ones(source, worker, watched):
+def test_each_share_is_watched_once_including_new_ones(source, worker, watches):
     worker.step()
     source.shares.add("share")
     worker.step()
     worker.step()
-    assert watched == ["users", "share"]
+    assert list(watches) == ["users", "share"]
+
+
+def test_scans_rarely_only_while_notifications_are_proven(worker, watches):
+    assert worker.step() == (60, True)
+    watches["users"].proven = True
+    assert worker.step() == (300, True)
+    watches["users"].listening = False
+    assert worker.step() == (60, True)
 
 
 def test_notification_triggers_a_scan_before_the_interval(store, worker, changed):

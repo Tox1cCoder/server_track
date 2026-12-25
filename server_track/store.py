@@ -80,6 +80,16 @@ class EventFilter:
 
 
 @dataclass
+class GroupRow:
+    path: str
+    files: int = 0
+    deleted: int = 0
+    size: int = 0
+    newest: float | None = None
+    changes: int = 0
+
+
+@dataclass
 class FolderRow:
     name: str
     path: str
@@ -235,7 +245,11 @@ class Store:
             db.execute("INSERT INTO meta VALUES ('baseline_at', ?)", (str(now),))
 
     def save_folders(self, folders: Iterable[str], complete: bool) -> None:
+        folders = set(folders)
         with self._db() as db:
+            known = {r["path"] for r in db.execute("SELECT path FROM folders")}
+            if folders == known or (not complete and folders <= known):
+                return  # The usual case: no write, so an idle app leaves the disk alone.
             if complete:
                 db.execute("DELETE FROM folders")
             db.executemany("INSERT OR IGNORE INTO folders VALUES (?)", ((f,) for f in folders))
@@ -275,7 +289,9 @@ class Store:
         with self._db() as db:
             db.create_function("casefold", 1, str.casefold, deterministic=True)
             rows = db.execute(
-                "SELECT e.*, v.size, v.sha256 FROM events e JOIN versions v ON v.id = e.version_id"
+                "SELECT e.*, v.size, (SELECT p.size FROM versions p WHERE p.file_id = e.file_id"
+                " AND p.id < e.version_id ORDER BY p.id DESC LIMIT 1) AS old_size"
+                " FROM events e JOIN versions v ON v.id = e.version_id"
                 f" WHERE {' AND '.join(where)} ORDER BY e.id DESC LIMIT ? OFFSET ?",
                 (*args, PAGE_SIZE + 1, (f.page - 1) * PAGE_SIZE),
             ).fetchall()
@@ -287,15 +303,69 @@ class Store:
             used = {r["grp"] for r in db.execute("SELECT DISTINCT grp FROM events")}
         return sorted({f for f in folders if f.count("/") == 1} | used, key=str.casefold)
 
+    def group_rows(self, changes_since: float) -> list[GroupRow]:
+        """Every machine folder with its totals, including empty folders."""
+        rows = {path: GroupRow(path) for path in self.groups()}
+        with self._db() as db:
+            for r in db.execute(
+                "SELECT f.path, f.deleted_at, v.size, v.mtime FROM files f"
+                " JOIN versions v ON v.id = f.version_id"
+            ):
+                row = rows.setdefault(group_of(r["path"]), GroupRow(group_of(r["path"])))
+                if r["deleted_at"]:
+                    row.deleted += 1
+                    continue
+                row.files += 1
+                row.size += r["size"]
+                row.newest = max(row.newest or 0, r["mtime"])
+            for r in db.execute(
+                "SELECT grp, COUNT(*) AS n FROM events"
+                " WHERE kind <> 'baseline' AND at >= ? GROUP BY grp", (changes_since,)
+            ):
+                rows.setdefault(r["grp"], GroupRow(r["grp"])).changes = r["n"]
+        return sorted(rows.values(), key=lambda x: x.path.casefold())
+
+    def kind_counts(self, since: float) -> dict[str, int]:
+        with self._db() as db:
+            return {r["kind"]: r["n"] for r in db.execute(
+                "SELECT kind, COUNT(*) AS n FROM events WHERE at >= ? GROUP BY kind", (since,))}
+
+    def changes_after(self, event_id: int) -> tuple[int, int]:
+        """How many changes came after an event, and the newest event id."""
+        with self._db() as db:
+            row = db.execute(
+                "SELECT COUNT(*) FILTER (WHERE id > ? AND kind <> 'baseline') AS n,"
+                " COALESCE(MAX(id), 0) AS latest FROM events WHERE id >= ?", (event_id, event_id)
+            ).fetchone()
+            return row["n"], max(row["latest"], event_id)
+
+    def newest_files(self, limit: int) -> list[sqlite3.Row]:
+        with self._db() as db:
+            return db.execute(
+                "SELECT f.id, f.path, f.deleted_at, f.version_id, v.size, v.mtime FROM files f"
+                " JOIN versions v ON v.id = f.version_id WHERE f.deleted_at IS NULL"
+                " ORDER BY v.mtime DESC LIMIT ?", (limit,)
+            ).fetchall()
+
+    def search(self, text: str, limit: int) -> list[sqlite3.Row]:
+        """Files whose path contains the text, deleted ones included, newest first."""
+        with self._db() as db:
+            db.create_function("casefold", 1, str.casefold, deterministic=True)
+            return db.execute(
+                "SELECT f.id, f.path, f.deleted_at, f.version_id, v.size, v.mtime FROM files f"
+                " JOIN versions v ON v.id = f.version_id WHERE instr(casefold(f.path), ?)"
+                " ORDER BY v.mtime DESC LIMIT ?", (text.casefold(), limit)
+            ).fetchall()
+
     def browse(self, path: str, deleted: bool) -> tuple[list[FolderRow], list[sqlite3.Row]]:
         """Direct sub-folders and files of a folder; an empty path lists the shares."""
         prefix = f"{path}/" if path else ""
+        # "0" is the character after "/", so this range is exactly the paths below the folder.
+        inside, bounds = ("path > ? AND path < ?", (prefix, f"{path}0")) if path else ("1", ())
         folders: dict[str, FolderRow] = {}
         files = []
         with self._db() as db:
-            for r in db.execute(
-                "SELECT path FROM folders WHERE substr(path, 1, ?) = ?", (len(prefix), prefix)
-            ):
+            for r in db.execute(f"SELECT path FROM folders WHERE {inside}", bounds):
                 name = r["path"][len(prefix):].split("/")[0]
                 folders.setdefault(name, FolderRow(name, prefix + name))
             rows = db.execute(
@@ -303,7 +373,7 @@ class Store:
                 " (SELECT COUNT(*) FROM versions x WHERE x.file_id = f.id) AS version_count,"
                 " (SELECT MAX(at) FROM events x WHERE x.file_id = f.id AND x.kind <> 'baseline')"
                 " AS last_change FROM files f JOIN versions v ON v.id = f.version_id"
-                " WHERE substr(f.path, 1, ?) = ?", (len(prefix), prefix),
+                f" WHERE {inside}", bounds,
             ).fetchall()
         for r in rows:
             if r["deleted_at"] and not deleted:

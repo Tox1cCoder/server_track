@@ -21,10 +21,16 @@ def main() -> None:
     login = (settings.smb_host, settings.smb_user, settings.smb_password)
     store = Store(settings.data_dir)
     changed = threading.Event()
+
+    def watch(share: str) -> ShareWatcher:
+        watcher = ShareWatcher(*login, share, changed)
+        watcher.start()
+        return watcher
+
     worker = Worker(
         Tracker(SmbSource(*login), store, settings.min_free_bytes),
-        store, settings.scan_seconds, changed,
-        watch=lambda share: ShareWatcher(*login, share, changed).start(),
+        store, changed, watch,
+        scan_seconds=settings.scan_seconds, idle_scan_seconds=settings.idle_scan_seconds,
     )
     worker.start()
     try:

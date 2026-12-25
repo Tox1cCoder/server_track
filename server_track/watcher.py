@@ -43,6 +43,9 @@ class ShareWatcher(threading.Thread):
         self._login = (host, user, password)
         self._share = share
         self._changed = changed
+        self.listening = False
+        # Some servers accept the request but never answer it.
+        self.proven = False
 
     def run(self) -> None:
         pause = threading.Event()
@@ -51,6 +54,8 @@ class ShareWatcher(threading.Thread):
                 self._watch()
             except Exception as exc:  # Any failure only costs speed, never correctness.
                 log.warning("Mất thông báo của share %s: %s", self._share, exc)
+                self.listening = False
+                self._changed.set()  # Lets the worker return to frequent scans.
                 pause.wait(RETRY_SECONDS)
 
     def _watch(self) -> None:
@@ -74,8 +79,10 @@ class ShareWatcher(threading.Thread):
                 CreateOptions.FILE_DIRECTORY_FILE,
             )
             log.info("Đang nghe thông báo của share %s", self._share)
+            self.listening = True
+            self._changed.set()  # Covers changes made while nobody was listening.
             while self._wait_once(root):
-                log.info("Share %s báo có thay đổi", self._share)
+                self.proven = True
                 self._changed.set()
         finally:
             connection.disconnect(close=False)
