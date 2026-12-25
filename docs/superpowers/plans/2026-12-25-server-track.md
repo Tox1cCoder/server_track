@@ -30,12 +30,12 @@ FastAPI đọc cùng kho đó để hiển thị. Thông báo SMB chỉ đánh t
 
 ## Tasks
 
-- [ ] **1. Kho dữ liệu** `server_track/store.py`, `tests/test_store.py`: bảng `files`, `versions`,
+- [x] **1. Kho dữ liệu** `server_track/store.py`, `tests/test_store.py`: bảng `files`, `versions`,
   `events`, `folders`, `baseline`, `meta`; kho blob theo SHA-256.
-- [ ] **2. Nguồn SMB và bộ so sánh** `source.py`, `tracker.py`, `tests/test_tracker.py`:
+- [x] **2. Nguồn SMB và bộ so sánh** `source.py`, `tracker.py`, `tests/test_tracker.py`:
   `Tracker.scan() -> ScanResult`. Thay đổi và xóa đều phải thấy ở hai lần quét liên tiếp.
-- [ ] **3. Worker** `config.py`, `worker.py`, `tests/test_worker.py`: lịch quét, nghe thông báo SMB,
+- [x] **3. Worker** `config.py`, `worker.py`, `tests/test_worker.py`: lịch quét, nghe thông báo SMB,
   ghi trạng thái, chờ lâu hơn khi sai mật khẩu để tránh khóa tài khoản.
-- [ ] **4. Web** `auth.py`, `web.py`, templates, `tests/test_web.py`: đăng nhập, timeline, duyệt,
+- [x] **4. Web** `auth.py`, `web.py`, templates, `tests/test_web.py`: đăng nhập, timeline, duyệt,
   lịch sử, xem/tải, trạng thái.
 - [ ] **5. Deploy** `Dockerfile`, `compose.yaml`, `README.md`: thử với Samba tạm, rồi chạy thật.

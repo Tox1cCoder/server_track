@@ -1,0 +1,47 @@
+# Server Track
+
+Web app theo dõi ổ scan LAN theo kiểu git: file thêm, sửa, xóa, đổi tên; lịch sử từng file;
+mở lại bản cũ và file đã xóa. App giữ bản sao riêng và chỉ đọc ổ scan.
+
+## Chạy
+
+```bash
+cp .env.example .env    # điền tài khoản SMB, SECRET_KEY, WEB_PASSWORD_HASH
+docker compose up -d --build
+```
+
+Mở `http://<ip-server>:8160`.
+
+Tạo `WEB_PASSWORD_HASH`:
+
+```bash
+docker compose build
+docker run --rm -it server-track:latest python -m server_track.auth
+```
+
+Đổi mật khẩu: sửa `.env`, rồi `docker compose up -d`.
+
+## Cách hoạt động
+
+- Thông báo SMB đánh thức bộ quét, và cứ 60 giây quét toàn bộ một lần.
+- Thay đổi chỉ được ghi khi hai lần quét liên tiếp thấy giống nhau, để tránh lưu file đang scan dở.
+- Bản sao lưu theo SHA-256, nội dung trùng chỉ lưu một lần, giữ vô thời hạn. Ngừng lưu khi ổ server
+  còn dưới 20 GB.
+
+## Giới hạn
+
+- Không biết máy hay người nào đã thao tác. "Máy" là tên folder trên ổ scan.
+- File tạo rồi xóa trong vài giây có thể không kịp lưu.
+- Không theo dõi `Thumbs.db`, `desktop.ini`, `~$*` và share ẩn (`$`).
+
+## Sao lưu
+
+Mọi dữ liệu nằm trong volume `server-track_data`. `docker compose down -v` sẽ **xóa hết lịch sử**;
+dùng `docker compose down` nếu chỉ muốn dừng.
+
+## Phát triển
+
+```bash
+pip install -r requirements-dev.txt
+pytest && ruff check . && mypy server_track
+```
