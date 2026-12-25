@@ -7,7 +7,6 @@ import tempfile
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from io import BufferedRandom
 from pathlib import Path
 from typing import Any
 
@@ -124,29 +123,25 @@ class Store:
 
     # Blobs
 
-    @contextmanager
-    def temp_file(self) -> Iterator[BufferedRandom]:
-        fd, name = tempfile.mkstemp(dir=self.tmp)
-        try:
-            with os.fdopen(fd, "w+b") as handle:
-                yield handle
-        finally:
-            Path(name).unlink(missing_ok=True)
+    def new_temp(self) -> Path:
+        handle, name = tempfile.mkstemp(dir=self.tmp)
+        os.close(handle)
+        return Path(name)
 
-    def save_blob(self, content: BufferedRandom) -> str:
-        """Copy content into the blob folder and return its SHA-256."""
-        content.seek(0)
-        digest = hashlib.file_digest(content, "sha256").hexdigest()
-        target = self.blob_path(digest)
-        if not target.exists():
-            target.parent.mkdir(exist_ok=True)
-            partial = target.with_suffix(".partial")
-            content.seek(0)
-            with partial.open("wb") as out:
-                shutil.copyfileobj(content, out, CHUNK)
-                out.flush()
-                os.fsync(out.fileno())
-            os.replace(partial, target)
+    def save_blob(self, file: Path) -> str:
+        """Copy a file into the blob folder and return its SHA-256."""
+        with file.open("rb") as content:
+            digest = hashlib.file_digest(content, "sha256").hexdigest()
+            target = self.blob_path(digest)
+            if not target.exists():
+                target.parent.mkdir(exist_ok=True)
+                partial = target.with_suffix(".partial")
+                content.seek(0)
+                with partial.open("wb") as out:
+                    shutil.copyfileobj(content, out, CHUNK)
+                    out.flush()
+                    os.fsync(out.fileno())
+                os.replace(partial, target)
         return digest
 
     def blob_path(self, sha256: str) -> Path:
@@ -179,6 +174,13 @@ class Store:
             kind = "baseline" if in_baseline else "added"
             self._new_version(db, file_id, path, kind, sha256, size, mtime, now)
         return kind
+
+    def add_vanished(
+        self, path: str, sha256: str, size: int, mtime: float, seen: float, now: float
+    ) -> None:
+        """Record a file that came and went; an empty hash means its content was not saved."""
+        self.add_file(path, sha256, size, mtime, seen)
+        self.delete_file(self.live_files()[path], now)
 
     def modify_file(
         self, live: LiveFile, sha256: str, size: int, mtime: float, now: float
@@ -289,7 +291,8 @@ class Store:
         with self._db() as db:
             db.create_function("casefold", 1, str.casefold, deterministic=True)
             rows = db.execute(
-                "SELECT e.*, v.size, (SELECT p.size FROM versions p WHERE p.file_id = e.file_id"
+                "SELECT e.*, v.size, v.sha256,"
+                " (SELECT p.size FROM versions p WHERE p.file_id = e.file_id"
                 " AND p.id < e.version_id ORDER BY p.id DESC LIMIT 1) AS old_size"
                 " FROM events e JOIN versions v ON v.id = e.version_id"
                 f" WHERE {' AND '.join(where)} ORDER BY e.id DESC LIMIT ? OFFSET ?",
@@ -342,8 +345,8 @@ class Store:
     def newest_files(self, limit: int) -> list[sqlite3.Row]:
         with self._db() as db:
             return db.execute(
-                "SELECT f.id, f.path, f.deleted_at, f.version_id, v.size, v.mtime FROM files f"
-                " JOIN versions v ON v.id = f.version_id WHERE f.deleted_at IS NULL"
+                "SELECT f.id, f.path, f.deleted_at, f.version_id, v.size, v.mtime, v.sha256"
+                " FROM files f JOIN versions v ON v.id = f.version_id WHERE f.deleted_at IS NULL"
                 " ORDER BY v.mtime DESC LIMIT ?", (limit,)
             ).fetchall()
 
@@ -352,9 +355,10 @@ class Store:
         with self._db() as db:
             db.create_function("casefold", 1, str.casefold, deterministic=True)
             return db.execute(
-                "SELECT f.id, f.path, f.deleted_at, f.version_id, v.size, v.mtime FROM files f"
-                " JOIN versions v ON v.id = f.version_id WHERE instr(casefold(f.path), ?)"
-                " ORDER BY v.mtime DESC LIMIT ?", (text.casefold(), limit)
+                "SELECT f.id, f.path, f.deleted_at, f.version_id, v.size, v.mtime, v.sha256"
+                " FROM files f JOIN versions v ON v.id = f.version_id"
+                " WHERE instr(casefold(f.path), ?) ORDER BY v.mtime DESC LIMIT ?",
+                (text.casefold(), limit),
             ).fetchall()
 
     def browse(self, path: str, deleted: bool) -> tuple[list[FolderRow], list[sqlite3.Row]]:
@@ -369,7 +373,7 @@ class Store:
                 name = r["path"][len(prefix):].split("/")[0]
                 folders.setdefault(name, FolderRow(name, prefix + name))
             rows = db.execute(
-                "SELECT f.id, f.path, f.deleted_at, f.version_id, v.size, v.mtime,"
+                "SELECT f.id, f.path, f.deleted_at, f.version_id, v.size, v.mtime, v.sha256,"
                 " (SELECT COUNT(*) FROM versions x WHERE x.file_id = f.id) AS version_count,"
                 " (SELECT MAX(at) FROM events x WHERE x.file_id = f.id AND x.kind <> 'baseline')"
                 " AS last_change FROM files f JOIN versions v ON v.id = f.version_id"

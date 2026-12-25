@@ -1,6 +1,7 @@
 import pytest
 
-from server_track.tracker import Tracker
+from server_track.notices import Action, Notice
+from server_track.tracker import SETTLE_SECONDS, Tracker
 
 A = "users/PC01/a.pdf"
 B = "users/PC02/b.pdf"
@@ -30,12 +31,14 @@ def test_add_modify_delete_and_old_content_stays_readable(source, store, settle,
     assert [content(store, h["version_id"]) for h in history] == [b"two!", b"two!", b"one"]
 
 
-def test_file_still_being_written_is_not_captured(source, tracker, log):
+def test_file_still_being_written_is_not_captured(source, tracker, clock, log):
     tracker.scan()
     for size in (1, 2, 3):
         source.put(A, b"x" * size, size)
+        clock.now += SETTLE_SECONDS
         assert tracker.scan().unsettled
         assert log() == []
+    clock.now += SETTLE_SECONDS
     assert not tracker.scan().unsettled
     assert log() == [("added", A, None)]
 
@@ -115,11 +118,12 @@ def test_locked_file_is_reported_then_captured_later(source, tracker, settle, lo
     assert ("added", A, None) in log()
 
 
-def test_stops_saving_when_the_disk_is_nearly_full(source, store, log):
-    tracker = Tracker(source, store, min_free_bytes=2**62)
+def test_stops_saving_when_the_disk_is_nearly_full(source, store, clock, log):
+    tracker = Tracker(source, store, 2**62, clock)
     tracker.scan()
     source.put(A, b"one")
     tracker.scan()
+    clock.now += SETTLE_SECONDS
     assert "sắp đầy" in tracker.scan().errors[0]
     assert log() == []
 
@@ -130,3 +134,168 @@ def test_identical_content_is_stored_once(source, store, settle):
     settle()
     assert len([p for p in store.blobs.rglob("*") if p.is_file()]) == 1
     assert store.stats()["stored_bytes"] == 4
+
+
+# Reacting to notices
+
+
+def added(path):
+    return Notice(Action.ADDED, path)
+
+
+def changed(path):
+    return Notice(Action.CHANGED, path)
+
+
+def removed(path):
+    return Notice(Action.REMOVED, path)
+
+
+@pytest.fixture
+def ready(settle):
+    settle()
+
+
+def test_file_deleted_right_after_it_appeared_is_kept(ready, source, store, tracker, clock, log):
+    source.put(A, b"invoice")
+    tracker.check([added(A), changed(A)])
+    clock.now += 1
+    del source.files[A]
+    assert tracker.check([removed(A)]).changes == 2
+    assert log() == [("added", A, None), ("deleted", A, None)]
+    assert content(store, store.file(1)[1][0]["version_id"]) == b"invoice"
+    assert not tracker.open_paths
+    assert list(store.tmp.iterdir()) == []
+
+
+def test_file_gone_before_it_could_be_copied_still_leaves_a_trace(ready, store, tracker, log):
+    tracker.check([added(A), removed(A)])
+    assert log() == [("added", A, None), ("deleted", A, None)]
+    assert store.version(1)["sha256"] == ""
+
+
+def test_vanished_file_is_noticed_even_without_a_removal_notice(ready, source, tracker, log):
+    source.put(A, b"x")
+    tracker.check([added(A)])
+    del source.files[A]
+    tracker.check([])
+    assert [k for k, *_ in log()] == ["added", "deleted"]
+
+
+def test_empty_file_that_is_filled_a_moment_later_is_copied_again(
+        ready, source, store, tracker, log):
+    source.put(A, b"", 1)
+    tracker.check([added(A)])
+    source.put(A, b"full", 2)
+    tracker.check([changed(A)])
+    del source.files[A]
+    tracker.check([removed(A)])
+    assert content(store, 1) == b"full"
+
+
+def test_added_file_is_recorded_once_and_downloaded_once(ready, source, tracker, clock, log):
+    source.put(A, b"one")
+    assert tracker.check([added(A)]).unsettled
+    clock.now += SETTLE_SECONDS
+    assert not tracker.check([]).unsettled
+    tracker.scan()
+    assert log() == [("added", A, None)]
+    assert source.fetched == 1
+
+
+def test_renamed_live_file(ready, source, tracker, clock, settle, log):
+    source.put(A, b"one")
+    settle()
+    source.files[B] = source.files.pop(A)
+    tracker.check([Notice(Action.RENAMED, B, A)])
+    clock.now += SETTLE_SECONDS
+    tracker.check([])
+    assert log() == [("added", A, None), ("renamed", B, A)]
+
+
+def test_file_renamed_while_settling_is_recorded_under_its_final_name(
+        ready, source, tracker, clock, log):
+    source.put(A, b"one")
+    tracker.check([added(A)])
+    source.files[B] = source.files.pop(A)
+    tracker.check([Notice(Action.RENAMED, B, A)])
+    clock.now += SETTLE_SECONDS
+    tracker.check([])
+    assert log() == [("added", B, None)]
+
+
+def test_change_followed_by_deletion_keeps_the_last_content(
+        source, store, tracker, clock, settle, log):
+    source.put(A, b"one", 1)
+    settle()
+    source.put(A, b"two", 2)
+    tracker.check([changed(A)])
+    del source.files[A]
+    tracker.check([removed(A)])
+    clock.now += SETTLE_SECONDS
+    tracker.check([])
+    assert log() == [("modified", A, None), ("deleted", A, None)]
+    assert content(store, store.file(1)[1][0]["version_id"]) == b"two"
+
+
+def test_office_save_is_one_modification(source, tracker, clock, settle, log):
+    doc, new, old = "users/PC01/a.docx", "users/PC01/~WRD1.tmp", "users/PC01/~WRL1.tmp"
+    source.put(doc, b"one", 1)
+    settle()
+    source.put(doc, b"two", 2)
+    tracker.check([
+        added("users/PC01/~$a.docx"), added(new), changed(new), Notice(Action.RENAMED, old, doc),
+        Notice(Action.RENAMED, doc, new), removed(old), removed("users/PC01/~$a.docx"),
+    ])
+    clock.now += SETTLE_SECONDS
+    tracker.check([])
+    assert log() == [("modified", doc, None)]
+
+
+def test_excel_save_is_one_modification(source, tracker, clock, settle, log):
+    book, new, old = "users/PC01/b.xlsx", "users/PC01/5F3A1000", "users/PC01/7C21.tmp"
+    source.put(book, b"one", 1)
+    settle()
+    source.put(book, b"two", 2)
+    tracker.check([
+        added(new), changed(new), Notice(Action.RENAMED, old, book),
+        Notice(Action.RENAMED, book, new), removed(old),
+    ])
+    clock.now += SETTLE_SECONDS
+    tracker.check([])
+    assert log() == [("modified", book, None)]
+
+
+def test_folder_that_arrives_or_leaves_asks_for_a_full_scan(ready, source, tracker, settle, log):
+    source.put("users/PC01/new/a.pdf", b"one")
+    assert tracker.check([added("users/PC01/new")]).needs_scan
+    settle()
+    del source.files["users/PC01/new/a.pdf"]
+    assert tracker.check([removed("users/PC01/new")]).needs_scan
+    assert [k for k, *_ in log()] == ["added"]
+
+
+def test_new_empty_folder_that_vanishes_is_not_a_file(ready, tracker, log):
+    tracker.check([added("users/PC01/New folder"), removed("users/PC01/New folder")])
+    assert log() == []
+
+
+def test_unreadable_folder_is_not_mistaken_for_a_vanished_file(ready, source, tracker, log):
+    source.put(A, b"one")
+    tracker.check([added(A)])
+    source.failed = {"users/PC01": "denied"}
+    tracker.check([changed(A)])
+    assert log() == []
+    assert tracker.open_paths == {A}
+
+
+def test_file_still_open_elsewhere_is_copied_as_soon_as_it_is_released(
+        ready, source, store, tracker, log):
+    source.put(A, b"one")
+    source.locked = {A}
+    tracker.check([added(A)])
+    source.locked = set()
+    tracker.check([])
+    del source.files[A]
+    tracker.check([removed(A)])
+    assert content(store, 1) == b"one"

@@ -1,5 +1,5 @@
 """Read-only access to the scan server over SMB."""
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from typing import BinaryIO, Protocol
@@ -8,6 +8,8 @@ from smb.smb_structs import OperationFailure
 from smb.SMBConnection import SMBConnection
 
 IGNORED_NAMES = {"thumbs.db", "desktop.ini"}
+# NTSTATUS codes: no such file, name not found, path not found, delete pending.
+NOT_FOUND = {0xC000000F, 0xC0000034, 0xC000003A, 0xC0000056}
 CONNECT_TIMEOUT = 15
 READ_TIMEOUT = 60
 DISK_SHARE = 0
@@ -48,11 +50,14 @@ class Listing:
         parts = path.split("/")
         if parts[0] not in self.shares:
             return False
-        return not any("/".join(parts[:i]) in self.failed for i in range(1, len(parts)))
+        return not any("/".join(parts[:i]) in self.failed for i in range(1, len(parts) + 1))
 
 
 class Session(Protocol):
     def walk(self) -> Listing: ...
+
+    def look(self, paths: Iterable[str]) -> Listing:
+        """Current state of single files; those that are gone are left out."""
 
     def fetch(self, entry: Entry, out: BinaryIO) -> bool:
         """Download a file. Returns False when it changed meanwhile."""
@@ -63,7 +68,12 @@ class Source(Protocol):
 
 
 def ignored(name: str) -> bool:
-    return name.lower() in IGNORED_NAMES or name.startswith("~$")
+    """System files, and the temporary files Office creates while saving."""
+    lower = name.lower()
+    return (
+        lower in IGNORED_NAMES or lower.startswith("~$")
+        or (lower.startswith("~") and lower.endswith(".tmp"))
+    )
 
 
 def storable(name: str) -> bool:
@@ -77,6 +87,11 @@ def storable(name: str) -> bool:
 
 def reason(exc: OperationFailure) -> str:
     return str(exc).splitlines()[0] if str(exc) else "không rõ lý do"
+
+
+def not_found(exc: OperationFailure) -> bool:
+    status = getattr(exc.smb_messages[-1], "status", None) if exc.smb_messages else None
+    return getattr(status, "internal_value", status) in NOT_FOUND
 
 
 class SmbSession:
@@ -113,6 +128,23 @@ class SmbSession:
             else:
                 listing.entries[path] = Entry(path, item.file_size, item.last_write_time)
         return subfolders
+
+    def look(self, paths: Iterable[str]) -> Listing:
+        listing = Listing(shares={path.split("/")[0] for path in paths})
+        for path in paths:
+            share, _, inner = path.partition("/")
+            try:
+                item = self._conn.getAttributes(share, f"/{inner}", timeout=READ_TIMEOUT)
+            except OperationFailure as exc:
+                if not_found(exc):
+                    continue
+                listing.failed[path] = reason(exc)
+                continue
+            if item.isDirectory:
+                listing.folders.add(path)
+            else:
+                listing.entries[path] = Entry(path, item.file_size, item.last_write_time)
+        return listing
 
     def fetch(self, entry: Entry, out: BinaryIO) -> bool:
         share, _, inner = entry.path.partition("/")

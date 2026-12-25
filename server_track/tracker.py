@@ -1,10 +1,20 @@
 """Compare the scan server with the last known state and record what changed."""
 import time
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field, replace
+from pathlib import Path
 
-from server_track.source import Entry, FetchError, Listing, Session, Source
+from server_track.notices import Action, Notice
+from server_track.source import Entry, FetchError, Listing, Session, Source, ignored
 from server_track.store import LiveFile, Store
+
+SETTLE_SECONDS = 3
+# Larger files are only copied once they stop changing, not at every step of an upload.
+EARLY_COPY_BYTES = 200 * 1024 * 1024
+# Above this size a file that keeps growing is not copied again every second.
+COPY_OFTEN_BYTES = 5 * 1024 * 1024
+# Looking at files one by one is only faster than a full scan while there are few of them.
+MAX_LOOKED_AT = 50
 
 
 @dataclass
@@ -12,15 +22,35 @@ class ScanResult:
     files: int = 0
     changes: int = 0
     unsettled: bool = False
+    needs_scan: bool = False
     shares: set[str] = field(default_factory=set)
     errors: list[str] = field(default_factory=list)
 
 
-class Tracker:
-    """Changes count only once two scans in a row agree on them.
+@dataclass
+class EarlyCopy:
+    """Content saved as soon as a file appears, in case it is gone a moment later."""
 
-    That keeps half-written scans out of the history, and lets both halves of a rename
-    (one path gone, another new) be confirmed by the same scan.
+    entry: Entry
+    file: Path
+    at: float
+
+
+@dataclass
+class Candidate:
+    """A new or changed file that has not been recorded yet."""
+
+    entry: Entry
+    since: float
+    copy: EarlyCopy | None = None
+    failed: bool = False
+
+
+class Tracker:
+    """Records a change once it has been stable for a few seconds.
+
+    That keeps half-written scans out of the history, and lets both halves of a rename (one path
+    gone, another new) be recorded together. Files that vanish before then are recorded too.
     """
 
     def __init__(
@@ -30,10 +60,16 @@ class Tracker:
         self.source, self.store = source, store
         self.min_free_bytes = min_free_bytes
         self.clock = clock
-        self._pending: dict[str, tuple[int, float]] = {}
-        self._missing: set[str] = set()
+        self._pending: dict[str, Candidate] = {}
+        self._missing: dict[str, float] = {}
+
+    @property
+    def open_paths(self) -> set[str]:
+        """Paths waiting to settle. Failed ones wait for the next notice or full scan."""
+        return {p for p, c in self._pending.items() if not c.failed} | self._missing.keys()
 
     def scan(self) -> ScanResult:
+        """Compare the whole scan server."""
         with self.source.session() as session:
             listing = session.walk()
             self.store.start_baseline(listing.entries, self.clock())
@@ -41,60 +77,169 @@ class Tracker:
             live = self.store.live_files()
             result = ScanResult(files=len(listing.entries), shares=listing.shares)
             result.errors = [f"{path}: {why}" for path, why in listing.failed.items()]
-            result.errors += self._lost_shares(live, listing)
+            lost = {path.split("/")[0] for path in live} - listing.shares
+            result.errors += [f"{share}: không còn thấy share này" for share in sorted(lost)]
+            known = set(self._pending)
+            self._compare(session, listing, live, known, result, early=False)
+        return result
 
-            ready = self._settled_changes(live, listing, result)
-            gone = self._settled_deletions(live, listing, result)
-            for entry in ready:
-                self._capture(session, entry, live, gone, result)
+    def check(self, notices: Iterable[Notice]) -> ScanResult:
+        """Compare only the files named in the notices and those still waiting to settle."""
+        notices = [n for n in notices if not (ignored_path(n.path) and ignored_path(n.old_path))]
+        named, appeared = self._follow(notices)
+        waiting = self.open_paths
+        scope = named | (waiting if len(waiting) <= MAX_LOOKED_AT else set())
+        result = ScanResult()
+        with self.source.session() as session:
+            listing = session.look(scope)
+            everything = self.store.live_files()
+            live = {p: everything[p] for p in scope if p in everything}
+            # Notices about a folder say nothing about the files that came or went with it.
+            new_folders = listing.folders & {n.path for n in notices if n.action != Action.CHANGED}
+            gone = [f"{p}/" for p in scope if p not in listing.entries and p not in live]
+            result.needs_scan = bool(new_folders) or any(
+                path.startswith(folder) for folder in gone for path in everything)
+            known = (self._pending.keys() | appeared) & scope
+            self._compare(session, listing, live, known, result, early=True)
+        return result
+
+    def _follow(self, notices: Iterable[Notice]) -> tuple[set[str], set[str]]:
+        """Paths to look at, and those that did not exist before."""
+        named, appeared = set(), set()
+        for n in notices:
+            named |= {p for p in (n.path, n.old_path) if p and not ignored_path(p)}
+            if n.action == Action.ADDED:
+                appeared.add(n.path)
+            if n.action != Action.RENAMED:
+                continue
+            if n.old_path in appeared or ignored_path(n.old_path):
+                appeared.discard(n.old_path)
+                appeared.add(n.path)
+            moved = self._pending.pop(n.old_path, None)
+            self._drop(n.path)
+            if moved and ignored_path(n.path):
+                self._pending[n.old_path] = moved
+                self._drop(n.old_path)
+            elif moved:
+                moved.entry = replace(moved.entry, path=n.path)
+                if moved.copy:
+                    moved.copy.entry = replace(moved.copy.entry, path=n.path)
+                self._pending[n.path] = moved
+        return named, {p for p in appeared if not ignored_path(p)}
+
+    def _compare(
+        self, session: Session, listing: Listing, live: dict[str, LiveFile], known: set[str],
+        result: ScanResult, *, early: bool,
+    ) -> None:
+        now = self.clock()
+        for path in known:
+            if path not in listing.entries and path not in listing.folders:
+                if listing.readable(path):
+                    result.changes += self._record_vanished(path, live, now)
+        ready = self._settled_changes(session, listing, live, early)
+        gone = self._settled_deletions(listing, live, now)
+        for candidate in ready:
+            result.changes += self._capture(session, candidate, live, gone, result)
         for file in gone.values():
             self.store.delete_file(file, self.clock())
             result.changes += 1
-        return result
-
-    @staticmethod
-    def _lost_shares(live: dict[str, LiveFile], listing: Listing) -> list[str]:
-        lost = {path.split("/")[0] for path in live} - listing.shares
-        return [f"{share}: không còn thấy share này" for share in sorted(lost)]
+        result.unsettled = bool(self.open_paths)
 
     def _settled_changes(
-        self, live: dict[str, LiveFile], listing: Listing, result: ScanResult
-    ) -> list[Entry]:
-        changed = [
-            e for e in listing.entries.values()
-            if e.path not in live or live[e.path].signature != e.signature
-        ]
-        ready = [e for e in changed if self._pending.get(e.path) == e.signature]
-        self._pending = {e.path: e.signature for e in changed}
-        result.unsettled |= len(ready) < len(changed)
+        self, session: Session, listing: Listing, live: dict[str, LiveFile], early: bool
+    ) -> list[Candidate]:
+        ready = []
+        for entry in listing.entries.values():
+            if entry.path in live and live[entry.path].signature == entry.signature:
+                self._drop(entry.path)
+                continue
+            now = self.clock()
+            candidate = self._pending.setdefault(entry.path, Candidate(entry, now))
+            if candidate.entry != entry:
+                candidate.entry, candidate.since = entry, now
+            if early:
+                self._copy_early(session, candidate, now)
+            if now - candidate.since >= SETTLE_SECONDS:
+                ready.append(candidate)
         return ready
 
     def _settled_deletions(
-        self, live: dict[str, LiveFile], listing: Listing, result: ScanResult
+        self, listing: Listing, live: dict[str, LiveFile], now: float
     ) -> dict[str, LiveFile]:
-        missing = {p for p in live if p not in listing.entries and listing.readable(p)}
-        gone = {p: live[p] for p in missing & self._missing}
-        self._missing = missing
-        result.unsettled |= len(gone) < len(missing)
+        gone = {}
+        for path, file in live.items():
+            if path in listing.entries or not listing.readable(path):
+                self._missing.pop(path, None)
+            elif now - self._missing.setdefault(path, now) >= SETTLE_SECONDS:
+                gone[path] = file
+                del self._missing[path]
         return gone
 
-    def _capture(
-        self, session: Session, entry: Entry, live: dict[str, LiveFile],
-        gone: dict[str, LiveFile], result: ScanResult,
-    ) -> None:
-        if self.store.free_bytes() - entry.size < self.min_free_bytes:
-            result.errors.append(f"{entry.path}: chưa lưu vì ổ server sắp đầy")
+    # Content
+
+    def _room_for(self, size: int) -> bool:
+        return self.store.free_bytes() - size >= self.min_free_bytes
+
+    def _copy_early(self, session: Session, candidate: Candidate, now: float) -> None:
+        entry, old = candidate.entry, candidate.copy
+        if entry.size > EARLY_COPY_BYTES or not self._room_for(entry.size):
             return
-        with self.store.temp_file() as tmp:
-            try:
-                if not session.fetch(entry, tmp):
-                    result.unsettled = True
-                    return
-            except FetchError as exc:
-                result.errors.append(f"{entry.path}: {exc}")
-                return
-            sha256 = self.store.save_blob(tmp)
-        result.changes += self._record(entry, sha256, live, gone)
+        if old and old.entry == entry:
+            return
+        if old and entry.size > COPY_OFTEN_BYTES and now - old.at < SETTLE_SECONDS:
+            return
+        file = self.store.new_temp()
+        try:
+            with file.open("wb") as out:
+                complete = session.fetch(entry, out)
+        except FetchError:
+            complete = False  # Usually still open in the program writing it; tried again soon.
+        if not complete:
+            file.unlink()
+            return
+        if old:
+            old.file.unlink()
+        candidate.copy = EarlyCopy(entry, file, now)
+
+    def _drop(self, path: str) -> None:
+        candidate = self._pending.pop(path, None)
+        if candidate and candidate.copy:
+            candidate.copy.file.unlink(missing_ok=True)
+
+    def _content(self, session: Session, candidate: Candidate) -> str | None:
+        """Store the settled content and return its hash, or None if it changed meanwhile."""
+        entry, copy = candidate.entry, candidate.copy
+        if copy and copy.entry == entry:
+            return self.store.save_blob(copy.file)
+        file = self.store.new_temp()
+        try:
+            with file.open("wb") as out:
+                complete = session.fetch(entry, out)
+            return self.store.save_blob(file) if complete else None
+        finally:
+            file.unlink()
+
+    # Recording
+
+    def _capture(
+        self, session: Session, candidate: Candidate, live: dict[str, LiveFile],
+        gone: dict[str, LiveFile], result: ScanResult,
+    ) -> bool:
+        entry = candidate.entry
+        try:
+            if not self._room_for(entry.size):
+                raise FetchError("chưa lưu vì ổ server sắp đầy")
+            sha256 = self._content(session, candidate)
+        except FetchError as exc:
+            candidate.failed = True
+            result.errors.append(f"{entry.path}: {exc}")
+            return False
+        candidate.failed = False
+        if sha256 is None:
+            candidate.since = self.clock()
+            return False
+        self._drop(entry.path)
+        return self._record(entry, sha256, live, gone)
 
     def _record(
         self, entry: Entry, sha256: str, live: dict[str, LiveFile], gone: dict[str, LiveFile]
@@ -110,6 +255,29 @@ class Tracker:
             return True
         return self.store.add_file(entry.path, sha256, entry.size, entry.mtime, now) == "added"
 
+    def _record_vanished(self, path: str, live: dict[str, LiveFile], now: float) -> int:
+        """Record a file that is gone before it settled, with its content if it was copied."""
+        candidate = self._pending.get(path)
+        copy = candidate.copy if candidate and candidate.copy else None
+        if copy and candidate and copy.entry != candidate.entry:
+            copy = None  # Only part of a file that was still being written.
+        changes = 0
+        if path in live:
+            if copy:  # The last content before the deletion, which is recorded separately.
+                sha256, entry = self.store.save_blob(copy.file), copy.entry
+                changes = int(self.store.modify_file(
+                    live[path], sha256, entry.size, entry.mtime, now))
+                live[path] = replace(
+                    live[path], sha256=sha256, size=entry.size, mtime=entry.mtime)
+        elif candidate or "." in path.rsplit("/", 1)[-1]:  # Otherwise most likely a folder.
+            entry = copy.entry if copy else candidate.entry if candidate else Entry(path, 0, now)
+            sha256 = self.store.save_blob(copy.file) if copy else ""
+            seen = candidate.since if candidate else now
+            self.store.add_vanished(path, sha256, entry.size, entry.mtime, seen, now)
+            changes = 2
+        self._drop(path)
+        return changes
+
     @staticmethod
     def _rename_origin(
         entry: Entry, sha256: str, gone: dict[str, LiveFile]
@@ -120,3 +288,7 @@ class Tracker:
         name = entry.path.rsplit("/", 1)[-1]
         same.sort(key=lambda f: f.path.rsplit("/", 1)[-1] != name)
         return same[0] if same else None
+
+
+def ignored_path(path: str) -> bool:
+    return not path or ignored(path.rsplit("/", 1)[-1])

@@ -1,10 +1,10 @@
 """Run the web server together with the background scanner."""
 import logging
-import threading
 
 import uvicorn
 
 from server_track.config import Settings
+from server_track.notices import Inbox
 from server_track.source import SmbSource
 from server_track.store import Store
 from server_track.tracker import Tracker
@@ -20,16 +20,16 @@ def main() -> None:
     settings = Settings.from_env()
     login = (settings.smb_host, settings.smb_user, settings.smb_password)
     store = Store(settings.data_dir)
-    changed = threading.Event()
+    inbox = Inbox()
 
     def watch(share: str) -> ShareWatcher:
-        watcher = ShareWatcher(*login, share, changed)
+        watcher = ShareWatcher(*login, share, inbox)
         watcher.start()
         return watcher
 
     worker = Worker(
         Tracker(SmbSource(*login), store, settings.min_free_bytes),
-        store, changed, watch,
+        store, inbox, watch,
         scan_seconds=settings.scan_seconds, idle_scan_seconds=settings.idle_scan_seconds,
     )
     worker.start()

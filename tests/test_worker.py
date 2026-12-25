@@ -1,10 +1,14 @@
-import threading
 import time
 
 import pytest
 
+from server_track.notices import Action, Inbox, Notice
 from server_track.source import LoginError
-from server_track.worker import LOGIN_RETRY_SECONDS, SETTLE_SECONDS, Worker
+from server_track.store import Store
+from server_track.tracker import SETTLE_SECONDS
+from server_track.worker import LOGIN_RETRY_SECONDS, LOOK_SECONDS, Worker
+
+A = "users/PC01/a.pdf"
 
 
 class FakeWatch:
@@ -18,28 +22,58 @@ def watches():
 
 
 @pytest.fixture
-def changed():
-    return threading.Event()
+def inbox():
+    return Inbox()
 
 
 @pytest.fixture
-def worker(tracker, store, changed, watches):
+def worker(tracker, store, inbox, watches):
     def watch(share):
         assert share not in watches
         watches[share] = FakeWatch()
         return watches[share]
-    return Worker(tracker, store, changed, watch, scan_seconds=60, idle_scan_seconds=300)
+    return Worker(tracker, store, inbox, watch, scan_seconds=60, idle_scan_seconds=300)
 
 
-def test_rescans_soon_until_changes_settle(source, worker):
-    source.put("users/PC01/a.pdf", b"one")
-    assert worker.step() == (SETTLE_SECONDS, False)
-    assert worker.step() == (60, True)
+@pytest.fixture
+def pauses(worker, monkeypatch):
+    seen = []
+    monkeypatch.setattr(worker._stopping, "wait", seen.append)
+    return seen
 
 
-def test_failure_is_shown_and_cleared_after_recovery(source, store, worker):
+def test_looks_again_soon_until_changes_settle(source, worker, clock):
+    source.put(A, b"one")
+    assert worker.step() == LOOK_SECONDS
+    clock.now += SETTLE_SECONDS
+    assert worker.step() > 50
+
+
+def test_notices_are_handled_without_a_full_scan(source, store, worker, inbox, clock, log):
+    worker.step()
+    scanned = store.meta()["scan_at"]
+    source.put(A, b"one")
+    inbox.post([Notice(Action.ADDED, A)])
+    worker.step()
+    del source.files[A]
+    inbox.post([Notice(Action.REMOVED, A)])
+    worker.step()
+    assert log() == [("added", A, None), ("deleted", A, None)]
+    assert store.meta()["scan_at"] == scanned
+
+
+def test_notices_waiting_when_a_full_scan_is_due_are_not_lost(worker, inbox, log):
+    worker.step()
+    inbox.post([Notice(Action.ADDED, A), Notice(Action.REMOVED, A)])
+    inbox.rescan()
+    worker.step()
+    assert log() == [("added", A, None), ("deleted", A, None)]
+
+
+def test_failure_is_shown_and_cleared_after_recovery(source, store, worker, pauses):
     source.offline = True
-    assert worker.step() == (60, False)
+    worker.step()
+    assert pauses == [60]
     assert "offline" in store.meta()["scan_error"]
     assert "scan_at" not in store.meta()
     source.offline = False
@@ -47,40 +81,48 @@ def test_failure_is_shown_and_cleared_after_recovery(source, store, worker):
     assert store.meta()["scan_error"] == ""
 
 
-def test_wrong_password_waits_long_enough_to_avoid_lockout(tracker, worker, monkeypatch):
+def test_wrong_password_waits_long_enough_to_avoid_lockout(tracker, worker, pauses, monkeypatch):
     def refuse():
         raise LoginError("refused")
     monkeypatch.setattr(tracker, "scan", refuse)
-    assert worker.step() == (LOGIN_RETRY_SECONDS, False)
+    worker.step()
+    assert pauses == [LOGIN_RETRY_SECONDS]
 
 
-def test_each_share_is_watched_once_including_new_ones(source, worker, watches):
-    worker.step()
-    source.shares.add("share")
-    worker.step()
-    worker.step()
+def test_each_share_is_watched_once_including_new_ones(source, worker, inbox, watches):
+    for shares in ({"users"}, {"users", "share"}, {"users", "share"}):
+        source.shares = shares
+        inbox.rescan()
+        worker.step()
     assert list(watches) == ["users", "share"]
 
 
-def test_scans_rarely_only_while_notifications_are_proven(worker, watches):
-    assert worker.step() == (60, True)
+def test_scans_rarely_only_while_notifications_are_proven(worker, inbox, watches):
+    def pause():
+        inbox.rescan()
+        return round(worker.step())
+    assert pause() == 60
     watches["users"].proven = True
-    assert worker.step() == (300, True)
+    assert pause() == 300
     watches["users"].listening = False
-    assert worker.step() == (60, True)
+    assert pause() == 60
 
 
-def test_notification_triggers_a_scan_before_the_interval(store, worker, changed):
+def test_notice_wakes_the_worker(source, store, worker, inbox, log):
     worker.start()
     try:
         deadline = time.time() + 5
         while "scan_at" not in store.meta() and time.time() < deadline:
             time.sleep(0.02)
-        first = store.meta()["scan_at"]
-        while store.meta()["scan_at"] == first and time.time() < deadline:
-            changed.set()
+        inbox.post([Notice(Action.ADDED, A), Notice(Action.REMOVED, A)])
+        while not log() and time.time() < deadline:
             time.sleep(0.02)
-        assert store.meta()["scan_at"] != first
+        assert len(log()) == 2
     finally:
         worker.stop()
     assert not worker.is_alive()
+
+
+def test_store_survives_reopening_with_unsaved_content(store):
+    store.add_vanished(A, "", 0, 1.0, 1.0, 2.0)
+    assert Store(store.root).stats()["deleted"] == 1

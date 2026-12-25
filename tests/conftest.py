@@ -5,7 +5,7 @@ import pytest
 
 from server_track.source import Entry, FetchError, Listing
 from server_track.store import EventFilter, Store
-from server_track.tracker import Tracker
+from server_track.tracker import SETTLE_SECONDS, Tracker
 
 
 class FakeSource:
@@ -15,6 +15,7 @@ class FakeSource:
         self.failed: dict[str, str] = {}
         self.locked: set[str] = set()
         self.offline = False
+        self.fetched = 0
 
     def put(self, path, content, mtime=1.0):
         self.files[path] = (content, mtime)
@@ -35,7 +36,15 @@ class FakeSource:
             listing.folders |= {"/".join(parts[:i]) for i in range(1, len(parts))}
         return listing
 
+    def look(self, paths):
+        whole = self.walk()
+        found = Listing(shares=whole.shares, failed=whole.failed)
+        found.entries = {p: whole.entries[p] for p in paths if p in whole.entries}
+        found.folders = whole.folders & set(paths)
+        return found
+
     def fetch(self, entry, out):
+        self.fetched += 1
         if entry.path in self.locked:
             raise FetchError("locked")
         out.write(self.files[entry.path][0])
@@ -52,15 +61,29 @@ def store(tmp_path):
     return Store(tmp_path)
 
 
-@pytest.fixture
-def tracker(source, store):
-    return Tracker(source, store, min_free_bytes=0)
+class Clock:
+    now = 1000.0
+
+    def __call__(self):
+        return self.now
 
 
 @pytest.fixture
-def settle(tracker):
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def tracker(source, store, clock):
+    return Tracker(source, store, 0, clock)
+
+
+@pytest.fixture
+def settle(tracker, clock):
+    """Two full scans, far enough apart for changes to count."""
     def run():
         tracker.scan()
+        clock.now += SETTLE_SECONDS
         return tracker.scan()
     return run
 

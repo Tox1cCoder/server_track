@@ -6,6 +6,8 @@ import uuid
 from smbprotocol.change_notify import (
     ChangeNotifyFlags,
     CompletionFilter,
+    FileAction,
+    FileNotifyInformation,
     FileSystemWatcher,
 )
 from smbprotocol.connection import Connection
@@ -21,12 +23,21 @@ from smbprotocol.open import (
 from smbprotocol.session import Session
 from smbprotocol.tree import TreeConnect
 
+from server_track.notices import Action, Inbox, Notice
+
 log = logging.getLogger(__name__)
 
 # Long enough that a wrong password cannot lock the account.
 RETRY_SECONDS = 300
 # A silently dropped connection never answers, so the watch is renewed regularly.
 RENEW_SECONDS = 600
+BUFFER_BYTES = 65536
+ACTIONS = {
+    FileAction.FILE_ACTION_ADDED: Action.ADDED,
+    FileAction.FILE_ACTION_REMOVED: Action.REMOVED,
+    FileAction.FILE_ACTION_REMOVED_BY_DELETE: Action.REMOVED,
+    FileAction.FILE_ACTION_MODIFIED: Action.CHANGED,
+}
 CHANGES = (
     CompletionFilter.FILE_NOTIFY_CHANGE_FILE_NAME
     | CompletionFilter.FILE_NOTIFY_CHANGE_DIR_NAME
@@ -36,13 +47,14 @@ CHANGES = (
 
 
 class ShareWatcher(threading.Thread):
-    """Sets `changed` on every notification. Regular scans cover whatever this misses."""
+    """Passes on every notification. Regular scans cover whatever this misses."""
 
-    def __init__(self, host: str, user: str, password: str, share: str, changed: threading.Event):
+    def __init__(self, host: str, user: str, password: str, share: str, inbox: Inbox):
         super().__init__(name=f"watch-{share}", daemon=True)
         self._login = (host, user, password)
         self._share = share
-        self._changed = changed
+        self._inbox = inbox
+        self._old_name = ""
         self.listening = False
         # Some servers accept the request but never answer it.
         self.proven = False
@@ -55,7 +67,7 @@ class ShareWatcher(threading.Thread):
             except Exception as exc:  # Any failure only costs speed, never correctness.
                 log.warning("Mất thông báo của share %s: %s", self._share, exc)
                 self.listening = False
-                self._changed.set()  # Lets the worker return to frequent scans.
+                self._inbox.rescan()  # Lets the worker return to frequent scans.
                 pause.wait(RETRY_SECONDS)
 
     def _watch(self) -> None:
@@ -80,21 +92,37 @@ class ShareWatcher(threading.Thread):
             )
             log.info("Đang nghe thông báo của share %s", self._share)
             self.listening = True
-            self._changed.set()  # Covers changes made while nobody was listening.
+            self._inbox.rescan()  # Covers changes made while nobody was listening.
             while self._wait_once(root):
                 self.proven = True
-                self._changed.set()
         finally:
             connection.disconnect(close=False)
 
-    @staticmethod
-    def _wait_once(root: Open) -> bool:
+    def _wait_once(self, root: Open) -> bool:
         """True after a notification, False when the watch should be renewed."""
         watcher = FileSystemWatcher(root)
-        # Without a buffer the server only says "something changed", which is all we need.
-        watcher.start(CHANGES, flags=ChangeNotifyFlags.SMB2_WATCH_TREE, output_buffer_length=0)
+        watcher.start(
+            CHANGES, flags=ChangeNotifyFlags.SMB2_WATCH_TREE, output_buffer_length=BUFFER_BYTES)
         if not watcher.response_event.wait(RENEW_SECONDS):
             return False
         if watcher._t_exc:  # The public `result` hides errors that carry no response.
             raise watcher._t_exc
+        details = watcher.result
+        if details:
+            self._inbox.post(self.read(details))
+        else:  # Too many changes at once: the server only says that something changed.
+            self._inbox.rescan()
         return True
+
+    def read(self, details: list[FileNotifyInformation]) -> list[Notice]:
+        notices = []
+        for item in details:
+            action = item["action"].get_value()
+            path = f"{self._share}/{item['file_name'].get_value()}".replace("\\", "/")
+            if action == FileAction.FILE_ACTION_RENAMED_OLD_NAME:
+                self._old_name = path  # The new name follows, possibly in the next message.
+            elif action == FileAction.FILE_ACTION_RENAMED_NEW_NAME:
+                notices.append(Notice(Action.RENAMED, path, self._old_name))
+            elif action in ACTIONS:
+                notices.append(Notice(ACTIONS[action], path))
+        return notices
