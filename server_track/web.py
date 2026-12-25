@@ -10,7 +10,9 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from server_track.auth import Throttle, check_password
 from server_track.config import Settings
+from server_track.jobs import JobLog
 from server_track.pages import content_router, file_router, page_router
+from server_track.print_pages import print_router
 from server_track.render import Clock, Pages
 from server_track.store import Store
 from server_track.users import MachineUsers
@@ -110,7 +112,8 @@ def create_app(settings: Settings, store: Store) -> FastAPI:
         return PlainTextResponse("ok")
 
     clock = Clock(settings.timezone)
-    pages = Pages(store, clock, MachineUsers(settings.users_file))
+    pages = Pages(store, clock, MachineUsers(settings.users_file), bool(settings.printer_url))
+    jobs = JobLog(store)
 
     @app.get("/viewer")
     def viewer(request: Request) -> Response:
@@ -120,6 +123,7 @@ def create_app(settings: Settings, store: Store) -> FastAPI:
     app.include_router(login_router(settings, pages))
     guarded = [Depends(require_login)]
     app.include_router(page_router(store, pages, clock), dependencies=guarded)
-    app.include_router(file_router(store, pages), dependencies=guarded)
+    app.include_router(file_router(store, jobs, pages), dependencies=guarded)
+    app.include_router(print_router(store, jobs, pages, clock), dependencies=guarded)
     app.include_router(content_router(store), dependencies=guarded)
     return app

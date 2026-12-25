@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}In ấn{% endblock %}
+{% block main %}
+{% import "_calendar.html" as cal with context %}
+{% macro machine_name(name) %}{{ name or "Không rõ máy" }} {{ m.user("machine/" ~ name) }}{% endmacro %}
+<div class="page-head">
+  <h1>In ấn</h1>
+  <form class="filters" data-autosubmit>
+    <input type="hidden" name="kind" value="{{ f.kind }}">
+    <label><span>Máy</span><select name="machine"><option value="">Tất cả máy</option>
+      {% for name in machines %}{% set user = user_of("machine/" ~ name) %}<option value="{{ name }}" {% if name == f.machine %}selected{% endif %}>{{ name }}{% if user %} ({{ user }}){% endif %}</option>{% endfor %}
+    </select></label>
+    <label><span>Ngày</span><input type="date" name="day" value="{{ day }}" min="{{ first }}" max="{{ today }}" data-default="{{ today }}"></label>
+    <noscript><button class="primary">Xem</button></noscript>
+  </form>
+</div>
+{% if meta.print_error %}<p class="alert">{{ m.icon("triangle-alert") }}<span>Không đọc được nhật ký máy in: {{ meta.print_error }}</span></p>{% endif %}
+{{ cal.calendar(f, link, week, day, today, label, "lệnh") }}
+<nav class="tabs" aria-label="Loại lệnh">
+  <a href="{{ link(f, kind='') }}" {% if not f.kind %}aria-current="true"{% endif %}>Tất cả</a>
+  {% for k, name in kinds.items() %}
+  <a href="{{ link(f, kind=k) }}" {% if f.kind == k %}aria-current="true"{% endif %}>{{ m.icon("printer" if k == "print" else k) }}{{ name }}
+    {% if totals[k] %}<span class="count">{{ totals[k].jobs }}</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+<section class="day">
+  <h2>{{ label(day) }}{% if shown %} <span class="muted">{{ shown }} lệnh, {{ pages }} trang</span>{% endif %}</h2>
+  {% if jobs %}
+  <ul class="card events">
+  {% for j in jobs %}
+    <li>
+      <span class="ext" title="{{ kinds[j.kind] }}">{{ m.icon("printer" if j.kind == "print" else j.kind) }}</span>
+      <div class="event-main">
+        <span class="job-name">{{ j.name or kinds[j.kind] }}</span>
+        <small>{{ kinds[j.kind] }} từ {{ machine_name(j.machine) }}{% if j.error %}, <span class="deleted">lỗi {{ j.error }}</span>{% endif %}</small>
+      </div>
+      <span class="job-pages">{{ j.pages }} trang{% if j.copies > 1 %}, {{ j.copies }} bản{% endif %}</span>
+      <time>{{ j.at | time }}</time>
+    </li>
+  {% endfor %}
+  </ul>
+  {% else %}
+  <div class="empty card">
+    <h2>{{ "Chưa có lệnh in nào hôm nay" if day == today else "Không có lệnh in nào trong ngày này" }}</h2>
+    {% if earlier %}<p>Lần gần nhất trước đó: <a href="{{ link(f, day=earlier) }}">{{ label(earlier) }}</a></p>{% endif %}
+    {% if f.kind or f.machine %}<p><a href="{{ link(f, kind='', machine='') }}">Bỏ bộ lọc</a></p>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% if page > 1 or more %}
+<nav class="pager" aria-label="Trang">
+  {% if page > 1 %}<a class="button" href="{{ link(f, page=page - 1) }}">{{ m.icon("chevron-left") }}Mới hơn</a>{% endif %}
+  {% if more %}<a class="button" href="{{ link(f, page=page + 1) }}">Cũ hơn{{ m.icon("chevron-right") }}</a>{% endif %}
+</nav>
+{% endif %}
+{% if meta.print_at %}<p class="muted">Đọc nhật ký máy in lúc {{ meta.print_at | when }}</p>{% endif %}
+{% endblock %}

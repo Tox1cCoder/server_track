@@ -128,10 +128,10 @@ h1 .user { margin-left: 8px; font-size: 15px; }
 .events li:last-child, .folders li:last-child a { border-radius: 0 0 13px 13px; }
 .event-main { flex: 1; min-width: 0; }
 .event-main small { display: block; overflow-wrap: anywhere; }
-.file-link { font-weight: 600; overflow-wrap: anywhere; }
+.file-link, .job-name { font-weight: 600; overflow-wrap: anywhere; }
 small a, .col-path a, .viewer-title a { color: var(--muted); }
 small a:hover, .col-path a:hover, .viewer-title a:hover { color: var(--blue-dark); text-decoration: underline; }
-.event-size, time, .num, .col-date { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.event-size, .job-pages, time, .num, .col-date { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
 .events time { width: 44px; text-align: right; }
 table { width: 100%; border-collapse: collapse; }
 th { padding: 11px 12px; text-align: left; font-size: 12.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }

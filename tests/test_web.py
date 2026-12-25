@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from server_track.auth import LOCK_SECONDS, MAX_FAILURES, Throttle, check_password, hash_password
 from server_track.config import Settings
+from server_track.jobs import Job, JobLog
 from server_track.render import Clock, file_family, health_problem, preview_kind
 from server_track.users import MachineUsers
 from server_track.web import create_app
@@ -15,7 +16,7 @@ from server_track.week import pick_day, week_around
 ODD = "users/PC01/100%_báo cáo #1 見積.pdf"
 PAGES = [
     "/", "/machines", "/browse", "/browse?path=users", "/file/1", "/file/1?partial=1",
-    "/search?q=pc", "/status", "/api/pulse",
+    "/search?q=pc", "/status", "/prints", "/api/pulse",
 ]
 CONTENT = ["/version/1/view", "/version/1/download"]
 
@@ -31,7 +32,7 @@ def client(store, source, settle, users_file):
     source.put("users/PC01/evil.html", b"<script>alert(1)</script>")
     settle()
     settings = Settings("h", "u", "p", "admin", hash_password("đúng"), "k" * 32,
-                        users_file=users_file)
+                        users_file=users_file, printer_url="http://printer")
     return TestClient(create_app(settings, store), follow_redirects=False)
 
 
@@ -227,6 +228,41 @@ def test_user_list_changes_apply_at_once_and_bad_files_are_ignored(tmp_path, cap
     assert "UTF-8" in caplog.text
     file.unlink()
     assert users.of("users/PC01") == ""
+
+
+def test_print_page_shows_one_day_with_users_and_totals(signed_in, store, users_file):
+    now = time.time()
+    users_file.write_text("PC01,An\n", encoding="utf-8")
+    JobLog(store).add([
+        Job("print", 1, "a", now, "PC01", "<b>mật</b>.pdf", 6, 2, ""),
+        Job("copy", 2, "b", now, "PC02", "", 3, 1, "#751"),
+        Job("print", 3, "c", now - 86400, "PC01", "cũ.pdf", 1, 1, ""),
+    ])
+    page = signed_in.get("/prints").text
+    assert "&lt;b&gt;mật&lt;/b&gt;.pdf" in page
+    assert "2 lệnh, 9 trang" in page
+    assert "6 trang, 2 bản" in page
+    assert "lỗi #751" in page
+    assert "(An)" in page
+    assert "cũ.pdf" not in page
+    assert "cũ.pdf" in signed_in.get("/prints", params={"day": day_before(1)}).text
+    assert "1 lệnh, 3 trang" in signed_in.get("/prints?kind=copy").text
+    assert "PC02" in signed_in.get("/prints?machine=PC02&day=nope&page=-1&kind=x").text
+
+
+def test_file_page_names_the_machine_that_scanned_it(signed_in, store):
+    assert "Scan bởi" not in signed_in.get("/file/1").text
+    name = ODD.rsplit("/", 1)[-1].removesuffix(".pdf")
+    JobLog(store).add([Job("scan", 1, "a", 1.0, "PC07", name, 1, 1, "")])
+    assert "Scan bởi PC07" in signed_in.get("/file/1").text
+
+
+def test_print_page_is_hidden_without_a_printer(store):
+    settings = Settings("h", "u", "p", "admin", hash_password("x"), "k" * 32)
+    client = TestClient(create_app(settings, store))
+    page = client.post("/login", data={"user": "admin", "password": "x"}).text
+    assert 'href="/machines"' in page
+    assert 'href="/prints"' not in page
 
 
 def test_logout(signed_in):

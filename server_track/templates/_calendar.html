@@ -1,0 +1,22 @@
+{% import "_macros.html" as m with context %}
+{% macro calendar(f, link, week, day, today, label, noun) %}
+<nav class="calendar card" aria-label="Chọn ngày">
+  <div class="calendar-head">
+    <h2>{{ week.days[0].date.strftime("%d/%m") }} – {{ week.days[-1].date.strftime("%d/%m/%Y") }}</h2>
+    {% if day != today %}<a class="button" href="{{ link(f, day='') }}">Hôm nay</a>{% endif %}
+    {% for target, name, label in ((week.previous, "chevron-left", "Tuần trước"), (week.following, "chevron-right", "Tuần sau")) %}
+    {% if target %}<a class="icon-button" href="{{ link(f, day=target if target != today else '') }}" aria-label="{{ label }}" title="{{ label }}">{{ m.icon(name) }}</a>
+    {% else %}<span class="icon-button" aria-hidden="true">{{ m.icon(name) }}</span>{% endif %}
+    {% endfor %}
+  </div>
+  <ol>
+  {% for d in week.days %}
+    <li>{% if d.changes is none %}<span class="day-cell">
+      <small>{{ d.weekday }}</small><b>{{ d.date.day }}</b></span>
+    {% else %}<a class="day-cell {{ 'is-today' if d.date == today }}" href="{{ link(f, day=d.date if d.date != today else '') }}"
+      {% if d.date == day %}aria-current="date"{% endif %} aria-label="{{ label(d.date) }}: {{ d.changes }} {{ noun }}">
+      <small>{{ d.weekday }}</small><b>{{ d.date.day }}</b>{% if d.changes %}<span class="count">{{ d.changes }}</span>{% endif %}</a>{% endif %}</li>
+  {% endfor %}
+  </ol>
+</nav>
+{% endmacro %}

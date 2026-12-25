@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Thay đổi{% endblock %}
 {% block main %}
+{% import "_calendar.html" as cal with context %}
 <div class="page-head">
   <h1>Thay đổi</h1>
   <form class="filters" data-autosubmit>
@@ -13,25 +14,7 @@
     <noscript><button class="primary">Xem</button></noscript>
   </form>
 </div>
-<nav class="calendar card" aria-label="Chọn ngày">
-  <div class="calendar-head">
-    <h2>{{ week.days[0].date.strftime("%d/%m") }} – {{ week.days[-1].date.strftime("%d/%m/%Y") }}</h2>
-    {% if day != today %}<a class="button" href="{{ link(f, day='') }}">Hôm nay</a>{% endif %}
-    {% for target, name, label in ((week.previous, "chevron-left", "Tuần trước"), (week.following, "chevron-right", "Tuần sau")) %}
-    {% if target %}<a class="icon-button" href="{{ link(f, day=target if target != today else '') }}" aria-label="{{ label }}" title="{{ label }}">{{ m.icon(name) }}</a>
-    {% else %}<span class="icon-button" aria-hidden="true">{{ m.icon(name) }}</span>{% endif %}
-    {% endfor %}
-  </div>
-  <ol>
-  {% for d in week.days %}
-    <li>{% if d.changes is none %}<span class="day-cell">
-      <small>{{ d.weekday }}</small><b>{{ d.date.day }}</b></span>
-    {% else %}<a class="day-cell {{ 'is-today' if d.date == today }}" href="{{ link(f, day=d.date if d.date != today else '') }}"
-      {% if d.date == day %}aria-current="date"{% endif %} aria-label="{{ label(d.date) }}: {{ d.changes }} thay đổi">
-      <small>{{ d.weekday }}</small><b>{{ d.date.day }}</b>{% if d.changes %}<span class="count">{{ d.changes }}</span>{% endif %}</a>{% endif %}</li>
-  {% endfor %}
-  </ol>
-</nav>
+{{ cal.calendar(f, link, week, day, today, label, "thay đổi") }}
 <nav class="tabs" aria-label="Loại thay đổi">
   <a href="{{ link(f, kind='') }}" {% if not f.kind %}aria-current="true"{% endif %}>Tất cả</a>
   {% for k in changes %}

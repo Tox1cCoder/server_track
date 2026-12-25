@@ -5,7 +5,8 @@
     <div class="viewer-title">
       <h1>{{ file.path | basename }}</h1>
       <p><a href="/browse?path={{ file.path | parent | urlencode }}{{ '&deleted=1' if file.deleted_at }}">{{ file.path | parent }}</a> {{ m.user(file.path) }}
-        {% if file.deleted_at %}<span class="pill deleted">Đã xóa khỏi ổ scan {{ file.deleted_at | when }}</span>{% endif %}</p>
+        {% if file.deleted_at %}<span class="pill deleted">Đã xóa khỏi ổ scan {{ file.deleted_at | when }}</span>{% endif %}
+        {% if scanned_by %}<span class="muted">Scan bởi {{ scanned_by }} {{ m.user("machine/" ~ scanned_by) }}</span>{% endif %}</p>
     </div>
     <div class="viewer-actions">
       <button class="icon-button in-panel" data-previous aria-label="File trước" title="File trước">{{ m.icon("chevron-left") }}</button>

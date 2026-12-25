@@ -102,7 +102,7 @@ class Clock:
 class Pages:
     """Renders templates with the values every page shares."""
 
-    def __init__(self, store: Store, clock: Clock, users: MachineUsers):
+    def __init__(self, store: Store, clock: Clock, users: MachineUsers, printer: bool):
         self._store = store
         self._templates = Jinja2Templates(HERE / "templates")
         self._versions: dict[str, str] = {}
@@ -118,6 +118,7 @@ class Pages:
         env.globals.update(
             KINDS=KINDS, SIGNS=SIGNS, asset=self._asset, extension=extension,
             preview_kind=preview_kind, file_family=file_family, user_of=users.of,
+            has_printer=printer,
         )
 
     def _asset(self, name: str) -> str:

@@ -3,15 +3,16 @@ import time
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
+from server_track.dayview import day_values, link_to
+from server_track.jobs import JobLog
 from server_track.render import Clock, Pages, health, preview_kind
 from server_track.store import EventFilter, GroupRow, Store
-from server_track.week import ONE_DAY, day_label, pick_day, week_around
+from server_track.week import ONE_DAY
 
 WEEK = 7 * 86400
 SEARCH_LIMIT = 200
@@ -34,19 +35,11 @@ def crumbs(path: str) -> list[tuple[str, str]]:
     return [(name, "/".join(parts[: i + 1])) for i, name in enumerate(parts)]
 
 
-def link(filters: dict[str, str], **changes: str | int) -> str:
-    """Timeline URL with some filters replaced; empty ones are left out."""
-    return "/?" + urlencode({k: v for k, v in (filters | changes).items() if v})
-
-
 def timeline_values(store: Store, clock: Clock, query: TimelineQuery) -> dict[str, Any]:
     """What the changes page shows: one day, and the week around it."""
     page = min(max(query.page, 1), 1_000_000)
     kind = query.kind if query.kind in CHANGES else ""
-    today = clock.today()
     started = store.meta().get("baseline_at")
-    first = min(clock.at(started).date(), today) if started else today
-    day = pick_day(query.day, first, today)
 
     def changes_on(d: date, kind: str = "") -> EventFilter:
         return EventFilter(
@@ -55,17 +48,16 @@ def timeline_values(store: Store, clock: Clock, query: TimelineQuery) -> dict[st
     def count(d: date) -> int:
         return sum(store.kind_counts(changes_on(d, kind)).values())
 
+    values = day_values(clock, started, query.day, count)
+    day = values["day"]
     events, more = store.events(changes_on(day, kind))
     earlier = None if events else store.last_change(
         EventFilter(query.group, kind, until=clock.day_start(day)))
-    return {
+    return values | {
         "events": events, "more": more, "page": page, "changes": CHANGES,
-        "groups": store.groups(), "link": link, "day": day, "first": first, "today": today,
-        # Today is left out of links, so that a bookmark does not get stuck on one day.
-        "f": {"group": query.group, "kind": kind, "day": "" if day == today else str(day)},
-        "week": week_around(day, first, today, count),
+        "groups": store.groups(), "link": link_to("/"), "started": started,
+        "f": {"group": query.group, "kind": kind, "day": values["day_link"]},
         "counts": store.kind_counts(changes_on(day)),
-        "label": lambda d: day_label(d, today), "started": started,
         "earlier": clock.at(earlier).date() if earlier else None,
     }
 
@@ -110,7 +102,7 @@ def page_router(store: Store, pages: Pages, clock: Clock) -> APIRouter:
     return router
 
 
-def file_router(store: Store, pages: Pages) -> APIRouter:
+def file_router(store: Store, jobs: JobLog, pages: Pages) -> APIRouter:
     router = APIRouter()
 
     @router.get("/search")
@@ -129,7 +121,8 @@ def file_router(store: Store, pages: Pages) -> APIRouter:
             raise HTTPException(404)
         row, events = found
         shown = next((e for e in events if e["version_id"] == v), events[0])
-        values: dict[str, Any] = {"file": row, "events": events, "shown": shown}
+        values: dict[str, Any] = {"file": row, "events": events, "shown": shown,
+                                  "scanned_by": jobs.scanned_by(e["path"] for e in events)}
         if partial:
             return pages.bare(request, "_file.html", **values)
         return pages.page(request, "file.html", "browse", **values)
