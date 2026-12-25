@@ -12,6 +12,7 @@ class ScanResult:
     files: int = 0
     changes: int = 0
     unsettled: bool = False
+    shares: set[str] = field(default_factory=set)
     errors: list[str] = field(default_factory=list)
 
 
@@ -38,7 +39,7 @@ class Tracker:
             self.store.start_baseline(listing.entries, self.clock())
             self.store.save_folders(listing.folders, complete=not listing.failed)
             live = self.store.live_files()
-            result = ScanResult(files=len(listing.entries))
+            result = ScanResult(files=len(listing.entries), shares=listing.shares)
             result.errors = [f"{path}: {why}" for path, why in listing.failed.items()]
             result.errors += self._lost_shares(live, listing)
 
