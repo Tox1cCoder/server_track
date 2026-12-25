@@ -4,7 +4,9 @@ import logging
 import uvicorn
 
 from server_track.config import Settings
+from server_track.jobs import JobLog, JobReader
 from server_track.notices import Inbox
+from server_track.printer import Printer, PrinterLoginError
 from server_track.source import SmbSource
 from server_track.store import Store
 from server_track.tracker import Tracker
@@ -33,6 +35,11 @@ def main() -> None:
         scan_seconds=settings.scan_seconds, idle_scan_seconds=settings.idle_scan_seconds,
     )
     worker.start()
+    if settings.printer_url:
+        printer = Printer(
+            settings.printer_url, settings.printer_user, settings.printer_password,
+            settings.timezone)
+        JobReader(JobLog(store), store, printer.jobs, PrinterLoginError).start()
     try:
         uvicorn.run(create_app(settings, store), host="0.0.0.0", port=8000, access_log=False)
     finally:

@@ -31,6 +31,12 @@ folder,user
 PC01,Nguyen Van A
 ```
 
+## Nhật ký in
+
+Điền `PRINTER_URL`, `PRINTER_USER`, `PRINTER_PASSWORD` trong `.env` để có trang **In ấn**. App đăng nhập
+trang quản trị của máy in Canon (Remote UI) mỗi 10 phút và lưu lại nhật ký in, copy và scan. Máy in chỉ
+giữ 100 lệnh gần nhất của mỗi loại. Nhật ký có tên tài liệu và số trang, không có nội dung bản in.
+
 ## Cách hoạt động
 
 - App nghe liên tục thông báo SMB. Nếu thông báo có tên file, app chép đúng file đó ngay.

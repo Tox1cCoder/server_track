@@ -105,12 +105,12 @@ class Store:
         # A crash mid-download leaves partial files behind; none can be in use at startup.
         shutil.rmtree(self.tmp, ignore_errors=True)
         self.tmp.mkdir(exist_ok=True)
-        with self._db() as db:
+        with self.db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
 
     @contextmanager
-    def _db(self) -> Iterator[sqlite3.Connection]:
+    def db(self) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.root / "track.db", timeout=30)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
@@ -152,7 +152,7 @@ class Store:
     # Writes made by the tracker
 
     def live_files(self) -> dict[str, LiveFile]:
-        with self._db() as db:
+        with self.db() as db:
             rows = db.execute(
                 "SELECT f.id, f.path, v.size, v.mtime, v.sha256 FROM files f"
                 " JOIN versions v ON v.id = f.version_id WHERE f.deleted_at IS NULL"
@@ -161,7 +161,7 @@ class Store:
 
     def add_file(self, path: str, sha256: str, size: int, mtime: float, now: float) -> str:
         """Record a new file, continuing the history of a deleted one at the same path."""
-        with self._db() as db:
+        with self.db() as db:
             old = db.execute(
                 "SELECT id FROM files WHERE path = ? ORDER BY deleted_at DESC LIMIT 1", (path,)
             ).fetchone()
@@ -185,7 +185,7 @@ class Store:
         self, live: LiveFile, sha256: str, size: int, mtime: float, now: float
     ) -> bool:
         """Record new content. Returns False when only the timestamp changed."""
-        with self._db() as db:
+        with self.db() as db:
             if sha256 == live.sha256:
                 db.execute(
                     "UPDATE versions SET mtime = ?"
@@ -223,7 +223,7 @@ class Store:
         )
 
     def rename_file(self, live: LiveFile, path: str, mtime: float, now: float) -> None:
-        with self._db() as db:
+        with self.db() as db:
             db.execute("UPDATE files SET path = ? WHERE id = ?", (path, live.id))
             db.execute(
                 "UPDATE versions SET mtime = ?"
@@ -233,13 +233,13 @@ class Store:
             self._event(db, live.id, "renamed", path, live.path, now)
 
     def delete_file(self, live: LiveFile, now: float) -> None:
-        with self._db() as db:
+        with self.db() as db:
             db.execute("UPDATE files SET deleted_at = ? WHERE id = ?", (now, live.id))
             self._event(db, live.id, "deleted", live.path, None, now)
 
     def start_baseline(self, paths: Iterable[str], now: float) -> None:
         """Remember which files predate tracking so they are not reported as added."""
-        with self._db() as db:
+        with self.db() as db:
             if db.execute("SELECT 1 FROM meta WHERE key = 'baseline_at'").fetchone():
                 return
             db.executemany("INSERT INTO baseline VALUES (?)", ((p,) for p in paths))
@@ -247,7 +247,7 @@ class Store:
 
     def save_folders(self, folders: Iterable[str], complete: bool) -> None:
         folders = set(folders)
-        with self._db() as db:
+        with self.db() as db:
             known = {r["path"] for r in db.execute("SELECT path FROM folders")}
             if folders == known or (not complete and folders <= known):
                 return  # The usual case: no write, so an idle app leaves the disk alone.
@@ -256,7 +256,7 @@ class Store:
             db.executemany("INSERT OR IGNORE INTO folders VALUES (?)", ((f,) for f in folders))
 
     def set_meta(self, **values: Any) -> None:
-        with self._db() as db:
+        with self.db() as db:
             db.executemany(
                 "INSERT INTO meta VALUES (?, ?)"
                 " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -266,7 +266,7 @@ class Store:
     # Reads made by the web pages
 
     def meta(self) -> dict[str, str]:
-        with self._db() as db:
+        with self.db() as db:
             return {r["key"]: r["value"] for r in db.execute("SELECT key, value FROM meta")}
 
     @staticmethod
@@ -291,7 +291,7 @@ class Store:
     def events(self, f: EventFilter) -> tuple[list[sqlite3.Row], bool]:
         """One page of events, newest first, and whether another page follows."""
         where, args = self._where(f)
-        with self._db() as db:
+        with self.db() as db:
             rows = db.execute(
                 "SELECT e.*, v.size, v.sha256,"
                 " (SELECT p.size FROM versions p WHERE p.file_id = e.file_id"
@@ -303,7 +303,7 @@ class Store:
         return rows[:PAGE_SIZE], len(rows) > PAGE_SIZE
 
     def groups(self) -> list[str]:
-        with self._db() as db:
+        with self.db() as db:
             folders = {r["path"] for r in db.execute("SELECT path FROM folders")}
             used = {r["grp"] for r in db.execute("SELECT DISTINCT grp FROM events")}
         return sorted({f for f in folders if f.count("/") == 1} | used, key=str.casefold)
@@ -311,7 +311,7 @@ class Store:
     def group_rows(self, changes_since: float) -> list[GroupRow]:
         """Every machine folder with its totals, including empty folders."""
         rows = {path: GroupRow(path) for path in self.groups()}
-        with self._db() as db:
+        with self.db() as db:
             for r in db.execute(
                 "SELECT f.path, f.deleted_at, v.size, v.mtime FROM files f"
                 " JOIN versions v ON v.id = f.version_id"
@@ -332,21 +332,21 @@ class Store:
 
     def kind_counts(self, f: EventFilter) -> dict[str, int]:
         where, args = self._where(f)
-        with self._db() as db:
+        with self.db() as db:
             return {r["kind"]: r["n"] for r in db.execute(
                 f"SELECT e.kind, COUNT(*) AS n FROM events e WHERE {where} GROUP BY e.kind", args)}
 
     def last_change(self, f: EventFilter) -> float | None:
         """When the newest matching event happened."""
         where, args = self._where(f)
-        with self._db() as db:
+        with self.db() as db:
             at: float | None = db.execute(
                 f"SELECT MAX(e.at) FROM events e WHERE {where}", args).fetchone()[0]
             return at
 
     def changes_after(self, event_id: int) -> tuple[int, int]:
         """How many changes came after an event, and the newest event id."""
-        with self._db() as db:
+        with self.db() as db:
             row = db.execute(
                 "SELECT COUNT(*) FILTER (WHERE id > ? AND kind <> 'baseline') AS n,"
                 " COALESCE(MAX(id), 0) AS latest FROM events WHERE id >= ?", (event_id, event_id)
@@ -355,7 +355,7 @@ class Store:
 
     def search(self, text: str, limit: int) -> list[sqlite3.Row]:
         """Files whose path contains the text, deleted ones included, newest first."""
-        with self._db() as db:
+        with self.db() as db:
             db.create_function("casefold", 1, str.casefold, deterministic=True)
             return db.execute(
                 "SELECT f.id, f.path, f.deleted_at, f.version_id, v.size, v.mtime, v.sha256"
@@ -371,7 +371,7 @@ class Store:
         inside, bounds = ("path > ? AND path < ?", (prefix, f"{path}0")) if path else ("1", ())
         folders: dict[str, FolderRow] = {}
         files = []
-        with self._db() as db:
+        with self.db() as db:
             for r in db.execute(f"SELECT path FROM folders WHERE {inside}", bounds):
                 name = r["path"][len(prefix):].split("/")[0]
                 folders.setdefault(name, FolderRow(name, prefix + name))
@@ -401,7 +401,7 @@ class Store:
 
     def file(self, file_id: int) -> tuple[sqlite3.Row, list[sqlite3.Row]] | None:
         """A file and its events, newest first."""
-        with self._db() as db:
+        with self.db() as db:
             row = db.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
             if not row:
                 return None
@@ -414,14 +414,14 @@ class Store:
 
     def version(self, version_id: int) -> sqlite3.Row | None:
         """A version with the path it had when it was captured."""
-        with self._db() as db:
+        with self.db() as db:
             return db.execute(
                 "SELECT v.*, e.path FROM versions v JOIN events e ON e.version_id = v.id"
                 " WHERE v.id = ? ORDER BY e.id LIMIT 1", (version_id,)
             ).fetchone()
 
     def stats(self) -> dict[str, int]:
-        with self._db() as db:
+        with self.db() as db:
             row = db.execute(
                 "SELECT (SELECT COUNT(*) FROM files WHERE deleted_at IS NULL) AS live,"
                 " (SELECT COUNT(*) FROM files WHERE deleted_at IS NOT NULL) AS deleted,"
