@@ -44,17 +44,17 @@ Người dùng chọn A vì không bắt buộc phải biết máy nào thao tá
 
 ## Hoạt động
 
-1. Thông báo SMB chỉ dùng để kích hoạt quét ngay. Mỗi 1 phút vẫn quét toàn bộ, nên mất thông báo
-   không làm mất thay đổi.
-2. Mỗi lần quét so kích thước và thời gian sửa với trạng thái trước. File mới hoặc đã đổi được tải về,
+1. App nghe liên tục thông báo SMB và xem ngay đúng file được báo. Quét toàn bộ mỗi 5 phút (60 giây
+   khi chưa chắc thông báo hoạt động) để dự phòng.
+2. Mỗi lần xem hoặc quét, app so kích thước và thời gian sửa với trạng thái trước. File mới hoặc đã đổi được tải về,
    tính SHA-256 và lưu theo hash; nội dung trùng chỉ lưu một lần.
-3. File chỉ được lưu khi kích thước và thời gian sửa đứng yên giữa hai lần kiểm tra, tránh lưu bản
-   đang scan dở.
+3. File mới được chép ngay, nhưng chỉ ghi vào lịch sử khi đứng yên 3 giây, tránh ghi bản đang scan
+   dở. Nếu bị xóa trước đó, app ghi cả hai sự kiện thêm và xóa, kèm bản đã chép nếu kịp.
 4. File biến mất và file mới cùng hash trong một lần quét được ghi là đổi tên.
 5. Lần quét đầu là mốc ban đầu, không ghi thành hàng trăm sự kiện "thêm".
 6. Nếu mất kết nối hoặc một folder không đọc được, app báo lỗi và **không** ghi file trong đó là đã xóa.
 
-Giới hạn: file tạo rồi xóa trước khi app kịp tải thì không khôi phục được. File xóa trước lần quét đầu
+Giới hạn: file tạo rồi xóa trước khi app kịp chép thì chỉ còn tên trong lịch sử, không mở lại được. File xóa trước lần quét đầu
 cũng vậy.
 
 ## Kỹ thuật

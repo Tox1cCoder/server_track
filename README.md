@@ -23,9 +23,12 @@ docker run --rm -it server-track:latest python -m server_track.auth
 
 ## Cách hoạt động
 
-- Thông báo SMB đánh thức bộ quét. Ngoài ra app quét toàn bộ mỗi 5 phút, hoặc mỗi 60 giây khi
-  chưa chắc thông báo hoạt động.
-- Thay đổi chỉ được ghi khi hai lần quét liên tiếp thấy giống nhau, để tránh lưu file đang scan dở.
+- App nghe liên tục thông báo SMB. Mỗi thông báo có tên file, nên app xem và chép đúng file đó ngay,
+  không đợi quét.
+- Thay đổi được ghi khi file đứng yên 3 giây, để tránh lưu file đang scan dở. File mới bị xóa trước
+  đó vẫn được ghi là thêm rồi xóa.
+- Quét toàn bộ chỉ để dự phòng: mỗi 5 phút, hoặc mỗi 60 giây khi chưa chắc thông báo hoạt động;
+  ngoài ra khi nối lại ổ scan, khi cả folder thay đổi và khi có quá nhiều thay đổi cùng lúc.
 - Bản sao lưu theo SHA-256, nội dung trùng chỉ lưu một lần, giữ vô thời hạn. Ngừng lưu khi ổ server
   còn dưới 20 GB.
 
@@ -45,7 +48,8 @@ và không gọi được ra ngoài. Server chỉ gửi file, không chuyển đ
 ## Giới hạn
 
 - Không biết máy hay người nào đã thao tác. "Máy" là tên folder trên ổ scan.
-- File tạo rồi xóa trong vài giây có thể không kịp lưu.
+- File bị xóa trước khi app chép xong vẫn có trong lịch sử, nhưng không mở được ("Không kịp lưu").
+- Khi app tắt hoặc mất kết nối, file tạo rồi xóa trong lúc đó không được ghi.
 - Không theo dõi `Thumbs.db`, `desktop.ini`, `~$*` và share ẩn (`$`).
 
 ## Sao lưu
