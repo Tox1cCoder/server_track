@@ -15,7 +15,8 @@ from server_track.worker import Worker
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    logging.getLogger("smbprotocol").setLevel(logging.WARNING)
+    for noisy in ("smbprotocol", "SMB"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     settings = Settings.from_env()
     login = (settings.smb_host, settings.smb_user, settings.smb_password)
     store = Store(settings.data_dir)
