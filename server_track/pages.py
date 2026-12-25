@@ -124,6 +124,8 @@ def content_router(store: Store) -> APIRouter:
         version = store.version(version_id)
         if not version:
             raise HTTPException(404)
+        if not version["sha256"]:
+            raise HTTPException(410, "Không kịp lưu nội dung file này.")
         name = version["path"].rsplit("/", 1)[-1]
         if inline and preview_kind(name) not in ("pdf", "image"):
             raise HTTPException(415, "Loại file này không mở trực tiếp được.")

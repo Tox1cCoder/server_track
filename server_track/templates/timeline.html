@@ -36,7 +36,7 @@
         <small><span class="kind {{ e.kind }}">{{ KINDS[e.kind] }}</span> trong
           <a href="/browse?path={{ e.path | parent | urlencode }}{{ '&deleted=1' if e.kind == 'deleted' }}">{{ e.path | parent }}</a>{% if e.old_path %}, tên cũ {{ e.old_path }}{% endif %}</small>
       </div>
-      <span class="event-size">{% if e.kind == "modified" and e.old_size is not none %}{{ e.old_size | size }} → {% endif %}{{ e.size | size }}</span>
+      <span class="event-size">{% if e.kind == "modified" and e.old_size is not none %}{{ e.old_size | size }} → {% endif %}{{ e.size | size if e.sha256 else "Không kịp lưu" }}</span>
       <time>{{ e.at | time }}</time>
     </li>
   {% endfor %}

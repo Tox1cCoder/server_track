@@ -61,7 +61,9 @@ function showVersion(viewer, button) {
   const url = `/version/${version}`;
   $$("[data-version]", viewer).forEach((b) => b.removeAttribute("aria-current"));
   button.setAttribute("aria-current", "true");
-  $("[data-download]", viewer).href = `${url}/download`;
+  const download = $("[data-download]", viewer);
+  download.href = `${url}/download`;
+  download.hidden = kind === "lost";
 
   if (kind === "pdf") {
     const frame = document.createElement("iframe");
@@ -73,6 +75,9 @@ function showVersion(viewer, button) {
     image.alt = name;
     image.src = `${url}/view`;
     stage.replaceChildren(image);
+  } else if (kind === "lost") {
+    stage.replaceChildren(message(
+      "Không kịp lưu nội dung", "File bị xóa ngay sau khi xuất hiện, trước khi app chép xong."));
   } else if (!DRAWN_IN_FRAME.includes(kind)) {
     stage.replaceChildren(message(
       "Chưa xem trước được loại file này", "Bấm Tải về để mở bằng phần mềm trên máy."));

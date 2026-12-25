@@ -19,11 +19,11 @@
     <h2>Lịch sử</h2>
     <ol>
     {% for e in events %}
-      <li><button data-version="{{ e.version_id }}" data-kind="{{ preview_kind(e.path) }}" data-size="{{ e.size }}"
+      <li><button data-version="{{ e.version_id }}" data-kind="{{ preview_kind(e.path) if e.sha256 else 'lost' }}" data-size="{{ e.size }}"
           data-name="{{ e.path | basename }}" {% if e.id == shown.id %}aria-current="true"{% endif %}>
         <b class="sign {{ e.kind }}">{{ SIGNS[e.kind] }}</b>
         <span><strong>{{ KINDS[e.kind] }}</strong><time>{{ e.at | when }}</time>
-          <small>{{ e.size | size }}, sửa lúc {{ e.mtime | when }}</small>
+          <small>{% if e.sha256 %}{{ e.size | size }}, sửa lúc {{ e.mtime | when }}{% else %}Không kịp lưu nội dung{% endif %}</small>
           {% if e.old_path %}<small>Từ {{ e.old_path }}</small>{% endif %}</span></button></li>
     {% endfor %}
     </ol>

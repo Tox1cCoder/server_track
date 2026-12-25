@@ -117,6 +117,16 @@ def test_preview_kinds(name, kind, family):
     assert (preview_kind(name), file_family(name)) == (kind, family)
 
 
+def test_file_whose_content_was_not_saved_is_explained(signed_in, store):
+    store.add_vanished("users/PC01/lost.pdf", "", 0, 1.0, 1.0, 2.0)
+    assert "Không kịp lưu" in signed_in.get("/").text
+    page = signed_in.get("/file/3?partial=1").text
+    assert 'data-kind="lost"' in page
+    assert signed_in.get("/version/3/view").status_code == 410
+    assert signed_in.get("/version/3/download").status_code == 410
+    assert "/version/3/download" not in signed_in.get("/search?q=lost").text
+
+
 @pytest.mark.parametrize("url", ["/file/999", "/version/999/view", "/version/999/download"])
 def test_unknown_ids(signed_in, url):
     assert signed_in.get(url).status_code == 404

@@ -23,8 +23,8 @@
         {% if folder %}<td class="col-path"><a href="/browse?path={{ f.path | parent | urlencode }}{{ '&deleted=1' if f.deleted_at }}">{{ f.path | parent }}</a></td>{% endif %}
         <td class="col-date">{{ f.mtime | when }}</td>
         <td class="num">{{ f.size | size }}</td>
-        <td class="col-action"><a class="icon-button" href="/version/{{ f.version_id }}/download"
-          aria-label="Tải {{ f.path | basename }}" title="Tải về">{{ icon("download") }}</a></td>
+        <td class="col-action">{% if f.sha256 %}<a class="icon-button" href="/version/{{ f.version_id }}/download"
+          aria-label="Tải {{ f.path | basename }}" title="Tải về">{{ icon("download") }}</a>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
