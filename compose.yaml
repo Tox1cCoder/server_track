@@ -1,0 +1,16 @@
+name: server-track
+services:
+  app:
+    build: .
+    image: server-track:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8160:8000"
+    volumes:
+      - data:/data
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+volumes:
+  data:
