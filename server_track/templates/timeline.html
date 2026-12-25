@@ -46,7 +46,7 @@
 <div class="empty card">
   {% if plain %}
   <h2>Chưa có thay đổi nào</h2>
-  <p>{% if started %}App theo dõi từ {{ started | when }}. {% endif %}Khi có người thêm, sửa hoặc xóa file trên ổ scan, thay đổi sẽ hiện ở đây sau vài giây.</p>
+  {% if started %}<p>Theo dõi từ {{ started | when }}</p>{% endif %}
   {% else %}
   <h2>Không có thay đổi nào khớp bộ lọc</h2>
   <p><a href="/">Bỏ hết bộ lọc</a></p>
