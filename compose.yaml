@@ -4,6 +4,9 @@ services:
     build: .
     image: server-track:latest
     restart: unless-stopped
+    # Keeps a problem here from slowing the other apps on the server.
+    mem_limit: 512m
+    cpus: 1.0
     env_file: .env
     ports:
       - "8160:8000"
