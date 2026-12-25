@@ -23,10 +23,24 @@ docker run --rm -it server-track:latest python -m server_track.auth
 
 ## Cách hoạt động
 
-- Thông báo SMB đánh thức bộ quét, và cứ 60 giây quét toàn bộ một lần.
+- Thông báo SMB đánh thức bộ quét. Ngoài ra app quét toàn bộ mỗi 5 phút, hoặc mỗi 60 giây khi
+  chưa chắc thông báo hoạt động.
 - Thay đổi chỉ được ghi khi hai lần quét liên tiếp thấy giống nhau, để tránh lưu file đang scan dở.
 - Bản sao lưu theo SHA-256, nội dung trùng chỉ lưu một lần, giữ vô thời hạn. Ngừng lưu khi ổ server
   còn dưới 20 GB.
+
+## Xem file trên web
+
+| Loại | Cách hiện |
+|---|---|
+| PDF, ảnh | Trình xem có sẵn của trình duyệt |
+| `.docx` | `docx-preview`, giữ bố cục gần giống Word |
+| `.xlsx`, `.xls`, `.csv`, `.ods` | SheetJS: giá trị, ô gộp, màu nền; không hiện biểu đồ, viền và kiểu chữ |
+| `.txt`, `.log`, `.md`, `.json`, `.xml` | Chữ thuần |
+| Còn lại, gồm `.doc` cũ và HTML | Chỉ tải về |
+
+Word, Excel và chữ được vẽ trên máy người xem, trong một khung cô lập không đọc được phiên đăng nhập
+và không gọi được ra ngoài. Server chỉ gửi file, không chuyển đổi gì.
 
 ## Giới hạn
 

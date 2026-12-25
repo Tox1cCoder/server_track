@@ -69,7 +69,8 @@ cũng vậy.
 - App chỉ mở file SMB với quyền đọc.
 - Mật khẩu SMB và mật khẩu web nằm trong `.env` trên server, không vào git. Mật khẩu web lưu dạng hash.
 - Mọi trang và link tải đều cần đăng nhập; giới hạn số lần đăng nhập sai.
-- Chỉ xem trực tiếp PDF, ảnh và text. Loại khác chỉ cho tải về.
+- Xem trên web: PDF, ảnh, Word (`.docx`), Excel, text. Word và Excel được vẽ trong khung cô lập ở
+  trình duyệt. Loại khác chỉ cho tải về.
 - Web chạy HTTP trong LAN, không mở ra internet.
 - Khuyến nghị: tạo tài khoản SMB chỉ đọc thay cho Administrator.
 
