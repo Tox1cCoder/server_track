@@ -14,8 +14,8 @@
     <a class="brand" href="/"><span class="logo">{{ m.icon("history") }}</span>Server Track</a>
     <nav aria-label="Chính">
       {% for key, url, name, label in [
-        ("timeline", "/", "activity", "Thay đổi"), ("machines", "/machines", "monitor", "Máy"),
-        ("browse", "/browse", "folder", "Tất cả file"), ("prints", "/prints", "printer", "In ấn"),
+        ("timeline", "/", "activity", "Scan"), ("prints", "/prints", "printer", "In ấn"),
+        ("machines", "/machines", "monitor", "Máy"), ("browse", "/browse", "folder", "Tất cả file"),
         ("status", "/status", "hard-drive", "Trạng thái")] if key != "prints" or has_printer %}
       <a href="{{ url }}" {% if section == key %}aria-current="page"{% endif %}>{{ m.icon(name) }}<span>{{ label }}</span></a>
       {% endfor %}
