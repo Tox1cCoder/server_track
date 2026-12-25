@@ -1,4 +1,5 @@
 """Compare the scan server with the last known state and record what changed."""
+import logging
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
@@ -7,6 +8,8 @@ from pathlib import Path
 from server_track.notices import Action, Notice
 from server_track.source import Entry, FetchError, Listing, Session, Source, ignored
 from server_track.store import LiveFile, Store
+
+log = logging.getLogger(__name__)
 
 SETTLE_SECONDS = 3
 # Larger files are only copied once they stop changing, not at every step of an upload.
@@ -46,6 +49,15 @@ class Candidate:
     failed: bool = False
 
 
+@dataclass
+class FolderTime:
+    """When a folder last changed, and when that was seen and the folder read, by our clock."""
+
+    time: float
+    seen: float
+    read: float = 0
+
+
 class Tracker:
     """Records a change once it has been stable for a few seconds.
 
@@ -62,16 +74,20 @@ class Tracker:
         self.clock = clock
         self._pending: dict[str, Candidate] = {}
         self._missing: dict[str, float] = {}
+        self._folders: dict[str, FolderTime] = {}
 
     @property
     def open_paths(self) -> set[str]:
         """Paths waiting to settle. Failed ones wait for the next notice or full scan."""
         return {p for p, c in self._pending.items() if not c.failed} | self._missing.keys()
 
-    def scan(self) -> ScanResult:
-        """Compare the whole scan server."""
+    def scan(self, interrupted: Callable[[], bool] = lambda: False) -> ScanResult:
+        """Compare the whole scan server. Raises Interrupted, unchanged, when asked to give way."""
+        started = self.clock()
         with self.source.session() as session:
-            listing = session.walk()
+            listing = session.walk(interrupted)
+            self._folders = {p: f for p, f in self._folders.items() if p in listing.times}
+            self._remember(listing, started)
             self.store.start_baseline(listing.entries, self.clock())
             self.store.save_folders(listing.folders, complete=not listing.failed)
             live = self.store.live_files()
@@ -82,6 +98,49 @@ class Tracker:
             known = set(self._pending)
             self._compare(session, listing, live, known, result, early=False)
         return result
+
+    def sweep(self, shares: Iterable[str]) -> ScanResult:
+        """Find out what changed in these shares, and copy new files on the spot.
+
+        Nothing is recorded yet: `check` does that once the files have settled or vanished.
+        """
+        everything = self.store.live_files()
+        parents = self._parents()
+        with self.source.session() as session:
+            for share in sorted(shares):
+                for listing in session.sweep(share, self._unchanged, parents):
+                    now = self.clock()
+                    self._remember(listing, now)
+                    for folder in listing.folders:
+                        below = {p: f for p, f in everything.items() if p.startswith(f"{folder}/")}
+                        self._settled_changes(session, listing, below, early=True)
+                        for path in below:
+                            child = "/".join(path.split("/")[:folder.count("/") + 2])
+                            if child not in listing.entries and child not in listing.times:
+                                self._missing.setdefault(path, now)
+        return ScanResult(unsettled=bool(self.open_paths))
+
+    def _parents(self) -> dict[str, float]:
+        """Folders with subfolders, and the latest change anywhere below them."""
+        latest: dict[str, float] = {}
+        for folder, known in self._folders.items():
+            above = parent(folder)
+            while above:
+                latest[above] = max(latest.get(above, 0), known.time)
+                above = parent(above)
+        return latest
+
+    def _remember(self, listing: Listing, seen: float) -> None:
+        for folder, changed in listing.times.items():
+            if folder not in self._folders or self._folders[folder].time != changed:
+                self._folders[folder] = FolderTime(changed, seen)
+        for folder in listing.folders & self._folders.keys():
+            self._folders[folder].read = self.clock()
+
+    def _unchanged(self, folder: str) -> bool:
+        """Folder times can be whole seconds, so one read right after a change proves nothing."""
+        known = self._folders[folder]
+        return known.read - known.seen >= SETTLE_SECONDS
 
     def check(self, notices: Iterable[Notice]) -> ScanResult:
         """Compare only the files named in the notices and those still waiting to settle."""
@@ -192,8 +251,9 @@ class Tracker:
         try:
             with file.open("wb") as out:
                 complete = session.fetch(entry, out)
-        except FetchError:
-            complete = False  # Usually still open in the program writing it; tried again soon.
+        except FetchError as exc:  # Usually still open in the program writing it.
+            log.info("Chưa chép được %s, sẽ thử lại: %s", entry.path, exc)
+            complete = False
         if not complete:
             file.unlink()
             return
@@ -288,6 +348,10 @@ class Tracker:
         name = entry.path.rsplit("/", 1)[-1]
         same.sort(key=lambda f: f.path.rsplit("/", 1)[-1] != name)
         return same[0] if same else None
+
+
+def parent(path: str) -> str:
+    return path.rpartition("/")[0]
 
 
 def ignored_path(path: str) -> bool:

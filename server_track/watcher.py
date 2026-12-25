@@ -107,11 +107,11 @@ class ShareWatcher(threading.Thread):
             return False
         if watcher._t_exc:  # The public `result` hides errors that carry no response.
             raise watcher._t_exc
-        details = watcher.result
-        if details:
-            self._inbox.post(self.read(details))
-        else:  # Too many changes at once: the server only says that something changed.
-            self._inbox.rescan()
+        notices = self.read(watcher.result or [])
+        if notices:
+            self._inbox.post(notices)
+        else:  # Some servers never name the files; others do not when there are too many.
+            self._inbox.sweep(self._share)
         return True
 
     def read(self, details: list[FileNotifyInformation]) -> list[Notice]:

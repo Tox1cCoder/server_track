@@ -6,7 +6,13 @@ from server_track.notices import Action, Inbox, Notice
 from server_track.source import LoginError
 from server_track.store import Store
 from server_track.tracker import SETTLE_SECONDS
-from server_track.worker import LOGIN_RETRY_SECONDS, LOOK_SECONDS, Worker
+from server_track.worker import (
+    LOGIN_RETRY_SECONDS,
+    LOOK_SECONDS,
+    MAX_INTERRUPTIONS,
+    SCAN_AFTER_SWEEP_SECONDS,
+    Worker,
+)
 
 A = "users/PC01/a.pdf"
 
@@ -70,6 +76,39 @@ def test_notices_waiting_when_a_full_scan_is_due_are_not_lost(worker, inbox, log
     assert log() == [("added", A, None), ("deleted", A, None)]
 
 
+def test_unnamed_change_is_copied_at_once_and_followed_by_a_full_scan(
+        source, store, worker, inbox, log):
+    worker.step()
+    scanned = store.meta()["scan_at"]
+    source.put(A, b"one")
+    inbox.sweep("users")
+    assert worker.step() == LOOK_SECONDS
+    del source.files[A]
+    inbox.sweep("users")
+    assert worker.step() <= SCAN_AFTER_SWEEP_SECONDS
+    assert log() == [("added", A, None), ("deleted", A, None)]
+    assert store.version(1)["sha256"]
+    assert store.meta()["scan_at"] == scanned
+
+
+def test_full_scan_gives_way_to_new_changes_but_not_forever(
+        source, store, tracker, worker, inbox, monkeypatch):
+    worker.step()
+    scanned = store.meta()["scan_at"]
+    scan = tracker.scan
+
+    def busy(interrupted):
+        inbox.sweep("users")  # Someone changes a file whenever a full scan starts.
+        return scan(interrupted)
+    monkeypatch.setattr(tracker, "scan", busy)
+    inbox.rescan()
+    for _ in range(MAX_INTERRUPTIONS):
+        assert worker.step() == 0
+        assert store.meta()["scan_at"] == scanned
+    worker.step()
+    assert store.meta()["scan_at"] != scanned
+
+
 def test_failure_is_shown_and_cleared_after_recovery(source, store, worker, pauses):
     source.offline = True
     worker.step()
@@ -82,7 +121,7 @@ def test_failure_is_shown_and_cleared_after_recovery(source, store, worker, paus
 
 
 def test_wrong_password_waits_long_enough_to_avoid_lockout(tracker, worker, pauses, monkeypatch):
-    def refuse():
+    def refuse(interrupted):
         raise LoginError("refused")
     monkeypatch.setattr(tracker, "scan", refuse)
     worker.step()

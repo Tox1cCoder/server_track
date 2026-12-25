@@ -1,6 +1,7 @@
 import pytest
 
 from server_track.notices import Action, Notice
+from server_track.source import Interrupted
 from server_track.tracker import SETTLE_SECONDS, Tracker
 
 A = "users/PC01/a.pdf"
@@ -299,3 +300,62 @@ def test_file_still_open_elsewhere_is_copied_as_soon_as_it_is_released(
     del source.files[A]
     tracker.check([removed(A)])
     assert content(store, 1) == b"one"
+
+
+# Servers that only say that something changed
+
+
+def test_file_is_kept_when_the_server_never_names_it(ready, source, store, tracker, log):
+    source.put(A, b"invoice")
+    assert tracker.sweep({"users"}).unsettled
+    assert log() == []
+    del source.files[A]
+    tracker.check([])
+    assert log() == [("added", A, None), ("deleted", A, None)]
+    assert content(store, 1) == b"invoice"
+
+
+def test_sweep_reads_only_folders_that_changed(source, tracker, settle):
+    nested = "users/PC03/sub/c.pdf"
+    for path in (A, B, nested):
+        source.put(path, b"x")
+    settle()
+    source.put("users/PC03/sub/new.pdf", b"y")
+    tracker.sweep({"users"})
+    assert source.read == ["users", "users/PC03", "users/PC03/sub"]
+    assert tracker.open_paths == {"users/PC03/sub/new.pdf"}
+
+
+def test_folder_is_read_again_when_it_may_have_changed_twice_in_one_second(
+        source, tracker, clock, settle, monkeypatch):
+    source.put(A, b"x")
+    settle()
+    monkeypatch.setattr(source, "time_of", lambda folder, listing: 7.0)
+    source.put("users/PC01/first.pdf", b"1")
+    tracker.sweep({"users"})
+    source.put("users/PC01/second.pdf", b"2")
+    clock.now += 0.5
+    tracker.sweep({"users"})
+    assert "users/PC01/second.pdf" in tracker.open_paths
+
+
+def test_unnamed_deletion_and_move_are_recorded_after_settling(
+        source, tracker, clock, settle, log):
+    moved = "users/PC02/a.pdf"
+    source.put(A, b"one")
+    source.put(B, b"two")
+    settle()
+    source.files[moved] = source.files.pop(A)
+    del source.files[B]
+    tracker.sweep({"users"})
+    clock.now += SETTLE_SECONDS
+    tracker.check([])
+    assert sorted(log()) == [("deleted", B, None), ("renamed", moved, A)]
+
+
+def test_interrupted_scan_changes_nothing(ready, source, tracker, log):
+    source.put(A, b"one")
+    with pytest.raises(Interrupted):
+        tracker.scan(lambda: True)
+    assert log() == []
+    assert not tracker.open_paths

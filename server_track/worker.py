@@ -6,14 +6,18 @@ from collections.abc import Callable
 from typing import Protocol
 
 from server_track.notices import Inbox, Notice
-from server_track.source import LoginError
+from server_track.source import Interrupted, LoginError
 from server_track.store import Store
 from server_track.tracker import MAX_LOOKED_AT, ScanResult, Tracker
 
 log = logging.getLogger(__name__)
 
 # How often to look again at files that are still settling.
-LOOK_SECONDS = 1
+LOOK_SECONDS = 0.5
+# After changes the server did not name, a full scan finds whatever the quick look missed.
+SCAN_AFTER_SWEEP_SECONDS = 10
+# A full scan gives way to new changes, but not forever.
+MAX_INTERRUPTIONS = 5
 # In a mass change, the rest is left to the full scan that follows.
 MAX_NOTICES = 500
 # Repeated wrong passwords can lock the account on the scan server.
@@ -39,6 +43,7 @@ class Worker(threading.Thread):
         self._idle_scan_seconds = idle_scan_seconds
         self._watches: dict[str, Watch] = {}
         self._next_scan = 0.0
+        self._interruptions = 0
         self._stopping = threading.Event()
 
     def stop(self) -> None:
@@ -52,20 +57,21 @@ class Worker(threading.Thread):
 
     def step(self) -> float:
         """Process what is waiting and return the longest pause before the next step."""
-        notices, rescan = self._inbox.take()
+        notices, shares, rescan = self._inbox.take()
         for n in notices:
             log.info("Ổ scan báo %s: %s", n.action.value, n.path)
-        many = len(notices) + len(self._tracker.open_paths) > MAX_LOOKED_AT
         try:
+            result = self._look(notices, shares)
+            many = len(notices) + len(self._tracker.open_paths) > MAX_LOOKED_AT
             if rescan or many or time.monotonic() >= self._next_scan:
-                result = self._scan(notices)
-            else:
-                result = self._tracker.check(notices)
+                result = self._scan()
+        except Interrupted:
+            self._interruptions += 1
+            self._next_scan = 0
+            return 0
         except Exception as exc:  # The loop must outlive any single failure.
             self._pause_after(exc)
             return 0
-        if result.changes:
-            log.info("Ghi nhận %d thay đổi", result.changes)
         if result.needs_scan:
             self._next_scan = 0
             return 0
@@ -73,11 +79,20 @@ class Worker(threading.Thread):
             return LOOK_SECONDS
         return max(self._next_scan - time.monotonic(), 0)
 
-    def _scan(self, notices: list[Notice]) -> ScanResult:
-        if notices:  # First the files known to have changed: a full scan takes seconds.
-            self._tracker.check(notices[:MAX_NOTICES])
+    def _look(self, notices: list[Notice], shares: set[str]) -> ScanResult:
+        """The files that may be gone soon. A full scan takes seconds, so this comes first."""
+        if shares:
+            log.info("Ổ scan báo có thay đổi trong %s", ", ".join(sorted(shares)))
+            self._tracker.sweep(shares)
+            self._next_scan = min(self._next_scan, time.monotonic() + SCAN_AFTER_SWEEP_SECONDS)
+        if not notices and not self._tracker.open_paths:
+            return ScanResult()
+        return self._report(self._tracker.check(notices[:MAX_NOTICES]))
+
+    def _scan(self) -> ScanResult:
         started = time.time()
-        result = self._tracker.scan()
+        result = self._report(self._tracker.scan(self._interrupted))
+        self._interruptions = 0
         self._store.set_meta(
             scan_error="",
             scan_at=time.time(),
@@ -88,6 +103,15 @@ class Worker(threading.Thread):
         for share in result.shares - self._watches.keys():
             self._watches[share] = self._watch(share)
         self._next_scan = time.monotonic() + self._interval()
+        return result
+
+    def _interrupted(self) -> bool:
+        return self._inbox.urgent and self._interruptions < MAX_INTERRUPTIONS
+
+    @staticmethod
+    def _report(result: ScanResult) -> ScanResult:
+        if result.changes:
+            log.info("Ghi nhận %d thay đổi", result.changes)
         return result
 
     def _pause_after(self, exc: Exception) -> None:

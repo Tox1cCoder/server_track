@@ -1,9 +1,12 @@
 """Read-only access to the scan server over SMB."""
-from collections.abc import Iterable, Iterator
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from typing import BinaryIO, Protocol
 
+import smb.base
+from smb.smb_constants import FILE_SHARE_DELETE
 from smb.smb_structs import OperationFailure
 from smb.SMBConnection import SMBConnection
 
@@ -14,6 +17,10 @@ CONNECT_TIMEOUT = 15
 READ_TIMEOUT = 60
 DISK_SHARE = 0
 
+# pysmb opens files in a way that stops others from deleting or renaming them until the download
+# ends, and has no option for it. This app must never get in the way of the people using the drive.
+smb.base.FILE_SHARE_WRITE |= FILE_SHARE_DELETE
+
 
 class SourceError(Exception):
     """The scan server could not be reached or read."""
@@ -21,6 +28,10 @@ class SourceError(Exception):
 
 class LoginError(SourceError):
     """The scan server rejected the account."""
+
+
+class Interrupted(Exception):
+    """A full scan gave way to something more urgent."""
 
 
 class FetchError(Exception):
@@ -44,6 +55,8 @@ class Listing:
     entries: dict[str, Entry] = field(default_factory=dict)
     folders: set[str] = field(default_factory=set)
     failed: dict[str, str] = field(default_factory=dict)
+    # When files were last added to or removed from each folder, by the scan server's clock.
+    times: dict[str, float] = field(default_factory=dict)
 
     def readable(self, path: str) -> bool:
         """False when the file's absence may only mean that its folder was unreadable."""
@@ -54,7 +67,16 @@ class Listing:
 
 
 class Session(Protocol):
-    def walk(self) -> Listing: ...
+    def walk(self, interrupted: Callable[[], bool]) -> Listing: ...
+
+    def sweep(
+        self, share: str, unchanged: Callable[[str], bool], parents: dict[str, float]
+    ) -> Iterator[Listing]:
+        """Read only the folders that changed, one listing per folder, the likeliest first.
+
+        A folder's time says nothing about its subfolders, so all `parents` are read as well,
+        starting with those where something changed most recently.
+        """
 
     def look(self, paths: Iterable[str]) -> Listing:
         """Current state of single files; those that are gone are left out."""
@@ -98,15 +120,31 @@ class SmbSession:
     def __init__(self, conn: SMBConnection):
         self._conn = conn
 
-    def walk(self) -> Listing:
+    def walk(self, interrupted: Callable[[], bool]) -> Listing:
         listing = Listing()
         for share in self._conn.listShares(timeout=READ_TIMEOUT):
             if share.type == DISK_SHARE and not share.name.endswith("$"):
                 listing.shares.add(share.name)
         stack = sorted(listing.shares)
         while stack:
+            if interrupted():
+                raise Interrupted
             stack.extend(self._read_folder(stack.pop(), listing))
         return listing
+
+    def sweep(
+        self, share: str, unchanged: Callable[[str], bool], parents: dict[str, float]
+    ) -> Iterator[Listing]:
+        queue = deque([share])
+        while queue:
+            listing = Listing(shares={share})
+            subfolders = self._read_folder(queue.popleft(), listing)
+            yield listing
+            for folder in sorted(subfolders, key=lambda f: -parents.get(f, 0)):
+                if not unchanged(folder):
+                    queue.appendleft(folder)
+                elif folder in parents:
+                    queue.append(folder)
 
     def _read_folder(self, folder: str, listing: Listing) -> list[str]:
         share, _, inner = folder.partition("/")
@@ -125,6 +163,7 @@ class SmbSession:
                 listing.failed[path.encode("utf-8", "replace").decode()] = "tên file không hợp lệ"
             elif item.isDirectory:
                 subfolders.append(path)
+                listing.times[path] = item.last_write_time
             else:
                 listing.entries[path] = Entry(path, item.file_size, item.last_write_time)
         return subfolders
@@ -150,10 +189,17 @@ class SmbSession:
         share, _, inner = entry.path.partition("/")
         try:
             _, size = self._conn.retrieveFile(share, f"/{inner}", out, timeout=READ_TIMEOUT)
-            after = self._conn.getAttributes(share, f"/{inner}", timeout=READ_TIMEOUT)
         except OperationFailure as exc:
             raise FetchError(reason(exc)) from exc
-        return size == entry.size and (after.file_size, after.last_write_time) == entry.signature
+        if size != entry.size:
+            return False
+        try:
+            after = self._conn.getAttributes(share, f"/{inner}", timeout=READ_TIMEOUT)
+        except OperationFailure as exc:
+            if not_found(exc):
+                return True  # Deleted during the download, but all of it had arrived.
+            raise FetchError(reason(exc)) from exc
+        return (after.file_size, after.last_write_time) == entry.signature
 
 
 class SmbSource:
