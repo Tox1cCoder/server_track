@@ -1,44 +1,68 @@
-{% extends "base.html" %}{% import "macros.html" as m with context %}
-{% block title %}Thay đổi - Server Track{% endblock %}
+{% extends "base.html" %}
+{% block title %}Thay đổi{% endblock %}
 {% block main %}
-<form class="filters">
-  <label>Máy / folder <select name="group"><option value="">Tất cả</option>
-    {% if f.group and f.group not in groups %}<option selected>{{ f.group }}</option>{% endif %}
-    {% for g in groups %}<option {% if g == f.group %}selected{% endif %}>{{ g }}</option>{% endfor %}
-  </select></label>
-  <label>Loại <select name="kind"><option value="">Tất cả</option>
-    {% for k, label in KINDS.items() %}
-    <option value="{{ k }}" {% if k == f.kind %}selected{% endif %}>{{ label }}</option>
-    {% endfor %}
-  </select></label>
-  <label>Tên file <input name="q" value="{{ f.q }}"></label>
-  <label>Từ ngày <input type="date" name="since" value="{{ f.since }}"></label>
-  <label>Đến ngày <input type="date" name="until" value="{{ f.until }}"></label>
-  <button>Lọc</button> <a href="/">Bỏ lọc</a>
-</form>
-{% if events %}
-<table>
-  <thead><tr><th>Phát hiện lúc</th><th>Loại</th><th>File</th><th>Folder</th>
-    <th class="num">Dung lượng</th><th>Bản sao</th></tr></thead>
-  <tbody>
-  {% for e in events %}
-    <tr>
-      <td class="nowrap">{{ e.at | when }}</td>
-      <td class="nowrap">{{ m.kind(e.kind) }}</td>
-      <td><a href="/file/{{ e.file_id }}">{{ e.path | basename }}</a>
-        {% if e.old_path %}<small>từ {{ e.old_path }}</small>{% endif %}</td>
-      <td><a href="/browse?path={{ e.path | parent | urlencode }}">{{ e.path | parent }}</a></td>
-      <td class="num nowrap">{{ e.size | size }}</td>
-      <td class="nowrap">{{ m.actions(e.version_id, e.path) }}</td>
-    </tr>
+<div class="page-head">
+  <h1>Thay đổi</h1>
+  <form class="filters" data-autosubmit>
+    <input type="hidden" name="kind" value="{{ f.kind }}">
+    {% if f.q %}<input type="hidden" name="q" value="{{ f.q }}">{% endif %}
+    <label><span>Máy</span><select name="group"><option value="">Tất cả máy</option>
+      {% if f.group and f.group not in groups %}<option selected>{{ f.group }}</option>{% endif %}
+      {% for g in groups %}<option value="{{ g }}" {% if g == f.group %}selected{% endif %}>{{ g | replace("users/", "") }}</option>{% endfor %}
+    </select></label>
+    <label><span>Từ</span><input type="date" name="since" value="{{ f.since }}"></label>
+    <label><span>Đến</span><input type="date" name="until" value="{{ f.until }}"></label>
+    <noscript><button class="primary">Lọc</button></noscript>
+  </form>
+</div>
+<nav class="tabs" aria-label="Loại thay đổi">
+  <a href="{{ link(f, kind='') }}" {% if not f.kind %}aria-current="true"{% endif %}>Tất cả</a>
+  {% for k in ("added", "modified", "deleted", "renamed") %}
+  <a href="{{ link(f, kind=k) }}" {% if f.kind == k %}aria-current="true"{% endif %}><b class="sign {{ k }}">{{ SIGNS[k] }}</b>{{ KINDS[k] }}
+    {% if counts[k] %}<span class="count" title="Trong 7 ngày qua">{{ counts[k] }}</span>{% endif %}</a>
   {% endfor %}
-  </tbody>
-</table>
+  <a href="{{ link(f, kind='baseline') }}" {% if f.kind == "baseline" %}aria-current="true"{% endif %}>Có sẵn từ đầu</a>
+</nav>
+{% for day, events in days %}
+<section class="day">
+  <h2>{{ day }}</h2>
+  <ul class="card events">
+  {% for e in events %}
+    <li>
+      <b class="sign {{ e.kind }}" title="{{ KINDS[e.kind] }}">{{ SIGNS[e.kind] }}</b>
+      {{ m.badge(e.path) }}
+      <div class="event-main">
+        {{ m.file_link(e.file_id, e.version_id, e.path) }}
+        <small><span class="kind {{ e.kind }}">{{ KINDS[e.kind] }}</span> trong
+          <a href="/browse?path={{ e.path | parent | urlencode }}{{ '&deleted=1' if e.kind == 'deleted' }}">{{ e.path | parent }}</a>{% if e.old_path %}, tên cũ {{ e.old_path }}{% endif %}</small>
+      </div>
+      <span class="event-size">{% if e.kind == "modified" and e.old_size is not none %}{{ e.old_size | size }} → {% endif %}{{ e.size | size }}</span>
+      <time>{{ e.at | time }}</time>
+    </li>
+  {% endfor %}
+  </ul>
+</section>
 {% else %}
-<p class="empty">Không có thay đổi nào khớp. File có sẵn trước khi theo dõi nằm ở loại "Mốc ban đầu".</p>
+<div class="empty card">
+  {% if plain %}
+  <h2>Chưa có thay đổi nào</h2>
+  <p>{% if started %}App theo dõi từ {{ started | when }}. {% endif %}Khi có người thêm, sửa hoặc xóa file trên ổ scan, thay đổi sẽ hiện ở đây sau vài giây.</p>
+  {% else %}
+  <h2>Không có thay đổi nào khớp bộ lọc</h2>
+  <p><a href="/">Bỏ hết bộ lọc</a></p>
+  {% endif %}
+</div>
+{% endfor %}
+{% if page > 1 or more %}
+<nav class="pager" aria-label="Trang">
+  {% if page > 1 %}<a class="button" href="{{ link(f, page=page - 1) }}">{{ m.icon("chevron-left") }}Mới hơn</a>{% endif %}
+  {% if more %}<a class="button" href="{{ link(f, page=page + 1) }}">Cũ hơn{{ m.icon("chevron-right") }}</a>{% endif %}
+</nav>
 {% endif %}
-<p class="pager">
-  {% if page > 1 %}<a href="/?{{ query }}&page={{ page - 1 }}">Mới hơn</a>{% endif %}
-  {% if more %}<a href="/?{{ query }}&page={{ page + 1 }}">Cũ hơn</a>{% endif %}
-</p>
+{% if recent %}
+<section class="day">
+  <h2>File mới nhất trên ổ scan</h2>
+  {{ m.file_table(recent, folder=true) }}
+</section>
+{% endif %}
 {% endblock %}

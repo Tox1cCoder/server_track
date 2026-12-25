@@ -1,20 +1,3 @@
-{% extends "base.html" %}{% import "macros.html" as m with context %}
-{% block title %}{{ file.path | basename }} - Server Track{% endblock %}
-{% block main %}
-{{ m.trail(crumbs) }}
-<h1>{{ file.path | basename }}</h1>
-{% if file.deleted_at %}<p class="error">File này đã bị xóa khỏi ổ scan. Bản sao vẫn mở được bên dưới.</p>{% endif %}
-<table>
-  <thead><tr><th>Phát hiện lúc</th><th>Loại</th><th>Đường dẫn</th><th class="num">Dung lượng</th>
-    <th>Sửa lúc</th><th>Mã nội dung</th><th>Bản sao</th></tr></thead>
-  <tbody>
-  {% for e in events %}
-    <tr><td class="nowrap">{{ e.at | when }}</td><td class="nowrap">{{ m.kind(e.kind) }}</td>
-      <td>{{ e.path }}{% if e.old_path %}<small>từ {{ e.old_path }}</small>{% endif %}</td>
-      <td class="num nowrap">{{ e.size | size }}</td><td class="nowrap">{{ e.mtime | when }}</td>
-      <td><code>{{ e.sha256[:8] }}</code></td>
-      <td class="nowrap">{{ m.actions(e.version_id, e.path) }}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% endblock %}
+{% extends "base.html" %}
+{% block title %}{{ file.path | basename }}{% endblock %}
+{% block main %}<div class="card viewer-page">{% include "_file.html" %}</div>{% endblock %}

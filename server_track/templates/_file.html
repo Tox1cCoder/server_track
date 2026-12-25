@@ -1,0 +1,31 @@
+{% import "_macros.html" as m with context %}
+<article class="viewer" data-viewer>
+  <header>
+    {{ m.badge(file.path) }}
+    <div class="viewer-title">
+      <h1>{{ file.path | basename }}</h1>
+      <p><a href="/browse?path={{ file.path | parent | urlencode }}{{ '&deleted=1' if file.deleted_at }}">{{ file.path | parent }}</a>
+        {% if file.deleted_at %}<span class="pill deleted">Đã xóa khỏi ổ scan {{ file.deleted_at | when }}</span>{% endif %}</p>
+    </div>
+    <div class="viewer-actions">
+      <button class="icon-button in-panel" data-previous aria-label="File trước" title="File trước">{{ m.icon("chevron-left") }}</button>
+      <button class="icon-button in-panel" data-next aria-label="File sau" title="File sau">{{ m.icon("chevron-right") }}</button>
+      <a class="button primary" data-download href="/version/{{ shown.version_id }}/download">{{ m.icon("download") }}Tải về</a>
+      <button class="icon-button in-panel" data-close aria-label="Đóng" title="Đóng">{{ m.icon("x") }}</button>
+    </div>
+  </header>
+  <div class="stage" data-stage aria-live="polite"></div>
+  <aside class="history">
+    <h2>Lịch sử</h2>
+    <ol>
+    {% for e in events %}
+      <li><button data-version="{{ e.version_id }}" data-kind="{{ preview_kind(e.path) }}" data-size="{{ e.size }}"
+          data-name="{{ e.path | basename }}" {% if e.id == shown.id %}aria-current="true"{% endif %}>
+        <b class="sign {{ e.kind }}">{{ SIGNS[e.kind] }}</b>
+        <span><strong>{{ KINDS[e.kind] }}</strong><time>{{ e.at | when }}</time>
+          <small>{{ e.size | size }}, sửa lúc {{ e.mtime | when }}</small>
+          {% if e.old_path %}<small>Từ {{ e.old_path }}</small>{% endif %}</span></button></li>
+    {% endfor %}
+    </ol>
+  </aside>
+</article>

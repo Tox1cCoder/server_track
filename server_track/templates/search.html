@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Tìm kiếm{% endblock %}
+{% block main %}
+<div class="page-head"><h1>{% if q %}Kết quả cho "{{ q }}"{% else %}Tìm kiếm{% endif %}</h1>
+  {% if files %}<p class="muted">{{ "Hơn " if more }}{{ files | length }} file{{ ", chỉ hiện phần mới nhất" if more }}</p>{% endif %}</div>
+{% if files %}{{ m.file_table(files, folder=true) }}
+{% else %}<div class="empty card"><h2>{{ "Không tìm thấy file nào" if q else "Nhập tên file hoặc tên máy" }}</h2>
+  <p>Tìm theo một phần tên file hoặc folder. File đã xóa cũng nằm trong kết quả.</p></div>{% endif %}
+{% endblock %}

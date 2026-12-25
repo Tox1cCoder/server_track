@@ -1,20 +1,27 @@
+{% import "_macros.html" as m with context %}
 <!doctype html>
 <html lang="vi">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Đăng nhập - Server Track</title>
+  <title>Đăng nhập · Server Track</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="{{ asset('app.css') }}">
 </head>
 <body class="login">
+  <section class="login-side">
+    <p class="brand"><span class="logo">{{ m.icon("history") }}</span>Server Track</p>
+    <div>
+      <h1>Mọi thay đổi trên ổ&nbsp;scan, đều xem lại được.</h1>
+      <p>File nào vừa thêm, sửa hay xóa, và bản cũ của nó, nằm ở cùng một chỗ.</p>
+    </div>
+  </section>
   <form method="post" action="/login">
-    <h1>Server Track</h1>
+    <h2>Đăng nhập</h2>
     <label>Tài khoản <input name="user" autocomplete="username" required autofocus></label>
-    <label>Mật khẩu
-      <input name="password" type="password" autocomplete="current-password" required></label>
-    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-    <button>Đăng nhập</button>
+    <label>Mật khẩu <input name="password" type="password" autocomplete="current-password" required></label>
+    {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+    <button class="primary">Đăng nhập</button>
   </form>
 </body>
 </html>

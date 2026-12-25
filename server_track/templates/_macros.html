@@ -1,0 +1,33 @@
+{% macro icon(name) %}<svg class="icon" aria-hidden="true"><use href="{{ asset('icons.svg') }}#{{ name }}"></use></svg>{% endmacro %}
+
+{% macro badge(path) %}<span class="ext ext-{{ file_family(path) }}" aria-hidden="true">{{ extension(path)[:4] or "?" }}</span>{% endmacro %}
+
+{% macro file_link(id, version_id, path) %}
+<a class="file-link" data-file href="/file/{{ id }}?v={{ version_id }}">{{ path | basename }}</a>
+{% endmacro %}
+
+{% macro file_table(files, folder=false) %}
+<div class="card">
+  <table class="files">
+    <thead><tr>
+      <th>Tên file</th>
+      {% if folder %}<th class="col-path">Folder</th>{% endif %}
+      <th class="col-date">Sửa lúc</th><th class="num">Dung lượng</th>
+      <th class="col-action"><span class="sr">Tải về</span></th>
+    </tr></thead>
+    <tbody>
+    {% for f in files %}
+      <tr class="{{ 'gone' if f.deleted_at }}">
+        <td><div class="name">{{ badge(f.path) }}<div>{{ file_link(f.id, f.version_id, f.path) }}
+          {% if f.deleted_at %}<small class="deleted">Đã xóa {{ f.deleted_at | when }}</small>{% endif %}</div></div></td>
+        {% if folder %}<td class="col-path"><a href="/browse?path={{ f.path | parent | urlencode }}{{ '&deleted=1' if f.deleted_at }}">{{ f.path | parent }}</a></td>{% endif %}
+        <td class="col-date">{{ f.mtime | when }}</td>
+        <td class="num">{{ f.size | size }}</td>
+        <td class="col-action"><a class="icon-button" href="/version/{{ f.version_id }}/download"
+          aria-label="Tải {{ f.path | basename }}" title="Tải về">{{ icon("download") }}</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}

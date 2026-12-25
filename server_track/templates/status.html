@@ -1,20 +1,21 @@
 {% extends "base.html" %}
-{% block title %}Trạng thái - Server Track{% endblock %}
+{% block title %}Trạng thái{% endblock %}
 {% block main %}
-<h1>Trạng thái</h1>
-<dl>
-  <dt>Quét thành công gần nhất</dt>
-  <dd>{% if meta.scan_at %}{{ meta.scan_at | when }}, mất {{ meta.scan_seconds }} giây{% else %}Chưa có{% endif %}</dd>
-  <dt>Bắt đầu theo dõi</dt><dd>{{ meta.baseline_at | when if meta.baseline_at else "Chưa bắt đầu" }}</dd>
-  <dt>File trên ổ scan</dt><dd>{{ meta.scan_files or 0 }}</dd>
-  <dt>File đang có bản sao</dt><dd>{{ stats.live }}</dd>
-  <dt>File đã xóa còn giữ</dt><dd>{{ stats.deleted }}</dd>
-  <dt>Số phiên bản</dt><dd>{{ stats.versions }}</dd>
-  <dt>Dung lượng bản sao</dt><dd>{{ stats.stored_bytes | size }}</dd>
-  <dt>Ổ server còn trống</dt><dd>{{ free | size }}</dd>
-</dl>
+<div class="page-head"><h1>Trạng thái</h1></div>
+<div class="status">
+  <section class="card"><h2>Ổ scan</h2><dl>
+    <dt>Quét gần nhất</dt><dd>{% if meta.scan_at %}{{ meta.scan_at | when }}, mất {{ meta.scan_seconds }} giây{% else %}Chưa có{% endif %}</dd>
+    <dt>File đang có</dt><dd>{{ meta.scan_files or 0 }}</dd>
+    <dt>Theo dõi từ</dt><dd>{{ meta.baseline_at | when if meta.baseline_at else "Chưa bắt đầu" }}</dd></dl></section>
+  <section class="card"><h2>Bản sao trên server</h2><dl>
+    <dt>File còn trên ổ scan</dt><dd>{{ stats.live }}</dd>
+    <dt>File đã xóa còn giữ</dt><dd>{{ stats.deleted }}</dd>
+    <dt>Số phiên bản</dt><dd>{{ stats.versions }}</dd>
+    <dt>Dung lượng đã dùng</dt><dd>{{ stats.stored_bytes | size }}</dd>
+    <dt>Ổ server còn trống</dt><dd>{{ free | size }}</dd></dl></section>
+</div>
 {% if meta.file_errors %}
-<h2>Chưa đọc được</h2>
-<ul>{% for line in meta.file_errors.splitlines() %}<li>{{ line }}</li>{% endfor %}</ul>
+<section class="day"><h2>Chưa đọc được</h2>
+  <ul class="card errors">{% for line in meta.file_errors.splitlines() %}<li>{{ line }}</li>{% endfor %}</ul></section>
 {% endif %}
 {% endblock %}

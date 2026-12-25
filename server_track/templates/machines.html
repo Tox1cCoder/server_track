@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Máy{% endblock %}
+{% block main %}
+<div class="page-head">
+  <h1>Máy</h1>
+  <div class="filters" data-machine-tools>
+    <label><span>Tên máy</span><input type="search" data-machine-filter placeholder="Lọc theo tên"></label>
+    <label><span>Sắp xếp</span><select data-machine-sort>
+      <option value="name">Theo tên</option><option value="newest">File mới nhất</option>
+      <option value="size">Dung lượng</option></select></label>
+    <label class="switch"><input type="checkbox" data-machine-empty><span>Ẩn folder trống</span></label>
+  </div>
+</div>
+{% for share, rows in shares %}
+<section class="day">
+  <h2>{{ share }} <span class="muted">{{ rows | length }} folder</span></h2>
+  <ul class="machines" data-machines>
+  {% for g in rows %}
+    <li data-name="{{ g.path | lower }}" data-newest="{{ g.newest or 0 }}" data-size="{{ g.size }}" data-files="{{ g.files + g.deleted }}">
+      <a class="card machine {{ 'is-empty' if not g.files }}" href="/browse?path={{ g.path | urlencode }}{{ '&deleted=1' if g.deleted }}">
+        <span class="machine-name">{{ m.icon("folder" if not g.files else "monitor") }}{{ g.path | basename }}</span>
+        {% if g.files %}<span class="machine-count">{{ g.files }} file, {{ g.size | size }}</span>
+        <small>Mới nhất {{ g.newest | day }}</small>
+        {% else %}<span class="machine-count">Trống</span>{% endif %}
+        {% if g.deleted %}<small class="deleted">{{ g.deleted }} file đã xóa</small>{% endif %}
+        {% if g.changes %}<span class="count" title="Thay đổi trong 7 ngày qua">{{ g.changes }}</span>{% endif %}
+      </a>
+    </li>
+  {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+<p class="empty card" data-machine-none hidden>Không có máy nào khớp.</p>
+{% endblock %}

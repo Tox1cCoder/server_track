@@ -1,0 +1,16 @@
+body { margin: 0; min-height: 100vh; background: #e8ecf2; color: #1f2023; font: 14px/1.5 "Segoe UI", "Yu Gothic UI", system-ui, sans-serif; }
+[hidden] { display: none !important; }
+#tabs { position: sticky; top: 0; z-index: 3; display: flex; gap: 4px; padding: 8px 12px; overflow-x: auto; background: #fff; border-bottom: 1px solid #dfe4ec; }
+#tabs button { padding: 6px 14px; border: 0; border-radius: 8px; background: none; color: #3d444f; font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+#tabs button:hover { background: #eef3fb; }
+#tabs button[aria-current] { background: #e3eefd; color: #1257b8; }
+#tabs button:focus-visible { outline: 2px solid #1b6fe4; }
+#note { margin: 0; padding: 8px 16px; background: #fdefd3; color: #6b4100; }
+pre { margin: 0; padding: 20px 24px; min-height: 100vh; box-sizing: border-box; background: #fff; font: 13px/1.6 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sheet { display: inline-block; min-width: 100%; background: #fff; }
+.sheet table { border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.sheet td, .sheet th { padding: 3px 7px; border: 1px solid #dde2ea; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: bottom; }
+.sheet th { background: #f3f6fa; color: #5c636e; font-weight: 500; text-align: center; }
+.sheet .number { text-align: right; font-variant-numeric: tabular-nums; }
+.docx-wrapper { background: none !important; padding: 24px 12px !important; }
+.docx-wrapper > section.docx { box-shadow: 0 1px 6px rgb(20 40 80 / .18) !important; }

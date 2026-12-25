@@ -1,24 +1,40 @@
+{% import "_macros.html" as m with context %}
 <!doctype html>
 <html lang="vi">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Server Track{% endblock %}</title>
+  <title>{% block title %}{% endblock %} · Server Track</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="{{ asset('app.css') }}">
+  <script src="{{ asset('app.js') }}" defer></script>
 </head>
-<body>
-  <header>
-    <strong>Server Track</strong>
-    <nav>
-      <a href="/">Thay đổi</a>
-      <a href="/browse?path=users">Máy</a>
-      <a href="/browse">Toàn bộ ổ scan</a>
-      <a href="/status">Trạng thái</a>
+<body data-newest="{{ newest }}">
+  <aside class="sidebar">
+    <a class="brand" href="/"><span class="logo">{{ m.icon("history") }}</span>Server Track</a>
+    <nav aria-label="Chính">
+      {% for key, url, name, label in [
+        ("timeline", "/", "activity", "Thay đổi"), ("machines", "/machines", "monitor", "Máy"),
+        ("browse", "/browse", "folder", "Tất cả file"), ("status", "/status", "hard-drive", "Trạng thái")] %}
+      <a href="{{ url }}" {% if section == key %}aria-current="page"{% endif %}>{{ m.icon(name) }}<span>{{ label }}</span></a>
+      {% endfor %}
     </nav>
-    <form method="post" action="/logout"><button class="link">Đăng xuất</button></form>
-  </header>
-  {% with text = problem() %}{% if text %}<p class="alert">{{ text }}</p>{% endif %}{% endwith %}
-  <main>{% block main %}{% endblock %}</main>
+    <div class="sidebar-foot">
+      <p class="health {{ 'bad' if health.problem }}" data-health><i></i><span>{{ health.scanned }}</span></p>
+      <form method="post" action="/logout"><button class="quiet">{{ m.icon("log-out") }}<span>Đăng xuất</span></button></form>
+    </div>
+  </aside>
+  <div class="content">
+    <form class="search" action="/search" role="search">
+      {{ m.icon("search") }}
+      <input type="search" name="q" value="{{ q if section == 'search' }}" placeholder="Tìm mọi file, kể cả file đã xóa"
+        aria-label="Tìm file" autocomplete="off">
+      <kbd>/</kbd>
+    </form>
+    <p class="alert" data-problem {% if not health.problem %}hidden{% endif %}>{{ m.icon("triangle-alert") }}<span>{{ health.problem }}</span></p>
+    <main>{% block main %}{% endblock %}</main>
+  </div>
+  <dialog class="panel" data-panel aria-label="Xem file"></dialog>
+  <a class="toast" data-toast href="/" hidden></a>
 </body>
 </html>
