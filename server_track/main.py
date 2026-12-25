@@ -1,0 +1,36 @@
+"""Run the web server together with the background scanner."""
+import logging
+import threading
+
+import uvicorn
+
+from server_track.config import Settings
+from server_track.source import SmbSource
+from server_track.store import Store
+from server_track.tracker import Tracker
+from server_track.watcher import ShareWatcher
+from server_track.web import create_app
+from server_track.worker import Worker
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("smbprotocol").setLevel(logging.WARNING)
+    settings = Settings.from_env()
+    login = (settings.smb_host, settings.smb_user, settings.smb_password)
+    store = Store(settings.data_dir)
+    changed = threading.Event()
+    worker = Worker(
+        Tracker(SmbSource(*login), store, settings.min_free_bytes),
+        store, settings.scan_seconds, changed,
+        watch=lambda share: ShareWatcher(*login, share, changed).start(),
+    )
+    worker.start()
+    try:
+        uvicorn.run(create_app(settings, store), host="0.0.0.0", port=8000, access_log=False)
+    finally:
+        worker.stop()
+
+
+if __name__ == "__main__":
+    main()

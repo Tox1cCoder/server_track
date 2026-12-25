@@ -52,6 +52,15 @@ def test_event_filters(store):
     assert paths(kind="deleted") == []
 
 
+def test_folder_filter_covers_any_depth_and_files_that_moved_away(store):
+    add(store, "users/PC01/deep/a.pdf")
+    store.rename_file(store.live_files()["users/PC01/deep/a.pdf"], "users/PC02/a.pdf", 1.0, 2.0)
+    for group in ("users", "users/PC01", "users/PC01/deep"):
+        assert len(store.events(EventFilter(group=group))[0]) == 2
+    assert len(store.events(EventFilter(group="users/PC02"))[0]) == 1
+    assert store.events(EventFilter(group="users/PC0"))[0] == []
+
+
 def test_paging(store):
     for i in range(101):
         add(store, f"users/PC01/{i}.pdf")

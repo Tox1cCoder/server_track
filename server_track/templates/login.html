@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Đăng nhập - Server Track</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login">
+  <form method="post" action="/login">
+    <h1>Server Track</h1>
+    <label>Tài khoản <input name="user" autocomplete="username" required autofocus></label>
+    <label>Mật khẩu
+      <input name="password" type="password" autocomplete="current-password" required></label>
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <button>Đăng nhập</button>
+  </form>
+</body>
+</html>

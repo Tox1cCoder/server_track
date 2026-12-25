@@ -1,0 +1,44 @@
+{% extends "base.html" %}{% import "macros.html" as m with context %}
+{% block title %}Thay đổi - Server Track{% endblock %}
+{% block main %}
+<form class="filters">
+  <label>Máy / folder <select name="group"><option value="">Tất cả</option>
+    {% if f.group and f.group not in groups %}<option selected>{{ f.group }}</option>{% endif %}
+    {% for g in groups %}<option {% if g == f.group %}selected{% endif %}>{{ g }}</option>{% endfor %}
+  </select></label>
+  <label>Loại <select name="kind"><option value="">Tất cả</option>
+    {% for k, label in KINDS.items() %}
+    <option value="{{ k }}" {% if k == f.kind %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select></label>
+  <label>Tên file <input name="q" value="{{ f.q }}"></label>
+  <label>Từ ngày <input type="date" name="since" value="{{ f.since }}"></label>
+  <label>Đến ngày <input type="date" name="until" value="{{ f.until }}"></label>
+  <button>Lọc</button> <a href="/">Bỏ lọc</a>
+</form>
+{% if events %}
+<table>
+  <thead><tr><th>Phát hiện lúc</th><th>Loại</th><th>File</th><th>Folder</th>
+    <th class="num">Dung lượng</th><th>Bản sao</th></tr></thead>
+  <tbody>
+  {% for e in events %}
+    <tr>
+      <td class="nowrap">{{ e.at | when }}</td>
+      <td class="nowrap">{{ m.kind(e.kind) }}</td>
+      <td><a href="/file/{{ e.file_id }}">{{ e.path | basename }}</a>
+        {% if e.old_path %}<small>từ {{ e.old_path }}</small>{% endif %}</td>
+      <td><a href="/browse?path={{ e.path | parent | urlencode }}">{{ e.path | parent }}</a></td>
+      <td class="num nowrap">{{ e.size | size }}</td>
+      <td class="nowrap">{{ m.actions(e.version_id, e.path) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Không có thay đổi nào khớp. File có sẵn trước khi theo dõi nằm ở loại "Mốc ban đầu".</p>
+{% endif %}
+<p class="pager">
+  {% if page > 1 %}<a href="/?{{ query }}&page={{ page - 1 }}">Mới hơn</a>{% endif %}
+  {% if more %}<a href="/?{{ query }}&page={{ page + 1 }}">Cũ hơn</a>{% endif %}
+</p>
+{% endblock %}

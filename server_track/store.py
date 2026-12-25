@@ -258,7 +258,7 @@ class Store:
         """One page of events, newest first, and whether another page follows."""
         where, args = ["1"], []
         conditions: list[tuple[str, Any]] = [
-            ("e.grp = ?", f.group), ("e.kind = ?", f.kind),
+            ("e.kind = ?", f.kind),
             ("instr(casefold(e.path), ?)", f.text.casefold()),
             ("e.at >= ?", f.since), ("e.at < ?", f.until),
         ]
@@ -266,6 +266,10 @@ class Store:
             if value not in ("", None):
                 where.append(clause)
                 args.append(value)
+        if f.group:
+            # A file moved elsewhere still belongs in the history of the folder it left.
+            where.append("(instr(e.path, ?) = 1 OR instr(e.old_path, ?) = 1)")
+            args += [f"{f.group}/"] * 2
         if not f.kind:
             where.append("e.kind <> 'baseline'")
         with self._db() as db:

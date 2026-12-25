@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Server Track{% endblock %}</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <strong>Server Track</strong>
+    <nav>
+      <a href="/">Thay đổi</a>
+      <a href="/browse?path=users">Máy</a>
+      <a href="/browse">Toàn bộ ổ scan</a>
+      <a href="/status">Trạng thái</a>
+    </nav>
+    <form method="post" action="/logout"><button class="link">Đăng xuất</button></form>
+  </header>
+  {% with text = problem() %}{% if text %}<p class="alert">{{ text }}</p>{% endif %}{% endwith %}
+  <main>{% block main %}{% endblock %}</main>
+</body>
+</html>

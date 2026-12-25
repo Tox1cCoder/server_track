@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% import "macros.html" as m with context %}
+{% block title %}{{ path or "Ổ scan" }} - Server Track{% endblock %}
+{% block main %}
+{{ m.trail(crumbs) }}
+<p>{% if deleted %}<a href="/browse?path={{ path | urlencode }}">Ẩn file đã xóa</a>
+{% else %}<a href="/browse?path={{ path | urlencode }}&deleted=1">Hiện file đã xóa</a>{% endif %}
+{% if path %} · <a href="/?group={{ path | urlencode }}">Thay đổi của folder này</a>{% endif %}</p>
+{% if folders %}
+<table>
+  <thead><tr><th>Folder</th><th class="num">File</th>{% if deleted %}<th class="num">Đã xóa</th>{% endif %}
+    <th>Thay đổi gần nhất</th></tr></thead>
+  <tbody>
+  {% for d in folders %}
+    <tr><td><a href="/browse?path={{ d.path | urlencode }}{% if deleted %}&deleted=1{% endif %}">{{ d.name }}/</a></td>
+      <td class="num">{{ d.files }}</td>{% if deleted %}<td class="num">{{ d.deleted }}</td>{% endif %}
+      <td>{{ d.last_change | when if d.last_change else "" }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% if files %}
+<table>
+  <thead><tr><th>File</th><th class="num">Dung lượng</th><th>Sửa lúc</th>
+    <th class="num">Phiên bản</th><th>Bản sao</th></tr></thead>
+  <tbody>
+  {% for f in files %}
+    <tr {% if f.deleted_at %}class="gone"{% endif %}>
+      <td><a href="/file/{{ f.id }}">{{ f.path | basename }}</a>
+        {% if f.deleted_at %}<small>đã xóa {{ f.deleted_at | when }}</small>{% endif %}</td>
+      <td class="num nowrap">{{ f.size | size }}</td><td class="nowrap">{{ f.mtime | when }}</td>
+      <td class="num">{{ f.version_count }}</td>
+      <td class="nowrap">{{ m.actions(f.version_id, f.path) }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% if not folders and not files %}<p class="empty">Folder trống.</p>{% endif %}
+{% endblock %}
