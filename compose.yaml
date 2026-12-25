@@ -9,7 +9,7 @@ services:
     cpus: 1.0
     env_file: .env
     ports:
-      - "8170:8000"
+      - "8160:8000"
     volumes:
       - data:/data
       - ./config:/app/config:ro
