@@ -5,6 +5,8 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
+HEADER = ["folder", "user"]
+
 
 class MachineUsers:
     """Reads `folder,user` lines. An edited list is picked up without a restart."""
@@ -31,7 +33,7 @@ class MachineUsers:
         self._read_at = changed
         try:
             with self._file.open(encoding="utf-8-sig", newline="") as lines:
-                rows = [row for row in csv.reader(lines) if len(row) > 1]
+                rows = [row for row in csv.reader(lines) if len(row) > 1 and row != HEADER]
         except (OSError, UnicodeDecodeError, csv.Error) as exc:
             log.warning("Không đọc được %s, cần file CSV UTF-8: %s", self._file, exc)
             return

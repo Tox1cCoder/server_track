@@ -217,7 +217,10 @@ def test_user_list_changes_apply_at_once_and_bad_files_are_ignored(tmp_path, cap
     assert users.of("users/PC01/a.pdf") == ""
     file.write_bytes("\ufefffolder,user\nPC01, An \n\nPC02\n".encode())
     os.utime(file, ns=(1000, 1000))
-    assert [users.of(p) for p in ("users/pc01", "users/PC02", "users", "")] == ["An", "", "", ""]
+    assert users.of("users/pc01") == "An"
+    # The last one has the same name as the heading of the list.
+    for path in ("", "users", "users/PC02", "share/folder"):
+        assert users.of(path) == ""
     file.write_bytes(b"PC01,\xff\xfe")
     os.utime(file, ns=(2000, 2000))
     assert users.of("users/PC01") == "An"
